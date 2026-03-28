@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-@theme {
+:root {
   --color-neon-blue: #00d2ff;
   --color-neon-red: #ff003c;
   --color-space-dark: #0a0a0f;
@@ -9,9 +9,7 @@
 
   --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   --animate-glow: glow 2s ease-in-out infinite alternate;
-}
 
-:root {
   --background: #050508;
   --foreground: #e0e0e0;
 }
