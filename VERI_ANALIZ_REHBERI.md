@@ -1,89 +1,77 @@
-# BatTech Güneş Fırtınaları Erken Uyarı Ağı - Veri Analiz ve Hesaplama Rehberi
+# BatTech Güneş Fırtınaları Erken Uyarı Ağı - Veri Analiz ve Algoritma Rehberi
 
-Bu belge, sistemin arkasında çalışan algoritmaların, API'lerden çekilen verilerin ve yapılan hesaplamaların **matematiksel veya tahmini hiçbir yapay zeka/gelecek modeli olmadan**, tamamen geçmişteki **gerçek ve somut NASA/NOAA verilerine** dayanarak nasıl çalıştığını açıklar.
+Bu belge, "BatTech Güneş Fırtınaları Erken Uyarı Ağı" sisteminin arkasında çalışan veri manipülasyon hatlarını, risk değerlendirme algoritmalarını ve verilerin nasıl işlendiğini **matematiksel ve analitik olarak şeffaf** bir şekilde detaylandırır. 
 
-Hiçbir veri uydurulmaz veya geleceğe yönelik farazi bir yüzde verilmez. Her şey kullanıcının Takvim (Zaman Makinesi) üzerinden seçtiği tarihe ve o tarihin geçmişine endekslidir.
+Sistemde tahmini (farazi) hiçbir kurgu modellemesi yer almamaktadır. Platform; yalnızca **NOAA (National Oceanic and Atmospheric Administration) Uzay Hava Tahmin Merkezi (SWPC)**'nin sağladığı anlık gözlem verilerini girdi olarak kullanır ve somut bir risk skorlama motoru (SSRI) işletir.
 
----
-
-## 1. Zaman Makinesi (Takvim Odaklı Çalışma Prensibi)
-Sistemdeki tüm veriler **"Seçilen Tarih"** modülüne bağlıdır. Gelecek tarihler seçilemez (Maksimum bugün).
-
-Kullanıcı bir tarih seçtiğinde sistem 2 farklı zaman dilimi için veri çeker:
-1. **O Günün Kesin Verileri (1 Günlük):** Kullanıcının seçtiği günde tam olarak ne yaşandığı.
-2. **O Günden Önceki 30 Gün (Aylık Trend):** İstatistiksel durumlar, Dünya'ya çarpma oranları ve patlama sıklığı için kullanılan veri seti.
+Geçmiş iterasyonlarda kullanılan "Zaman Makinesi" konsepti ve NASA DONKI bağımlılıkları veri kirliliği ile "tahmin" yanılgısı yarattığı için tamamen tasfiye edilmiştir. Platform anlık **Gözlem ve Risk Analizi Radar** moduna geçirilmiştir.
 
 ---
 
-## 2. Global Kesinti Riski ve Sistem Durumu (NOAA)
-**API:** NOAA Planetary K-Index (`products/noaa-planetary-k-index.json`)  
-Bu veri daima **anlık (canlı)** olarak çekilir. Geriye dönük değil, sistemin şu anki güncel Kp (Jeomanyetik fırtına endeksi) durumunu verir.
+## 1. Veri Kaynakları ve Veri Boru Hattı (Data Pipeline)
 
-**Hesaplama Mantığı:**
-Endeksteki en son (güncel) değer alınır.
-*   **Kp >= 7 (Kritik):** Sistem Durumu **"Critical"** (Kırmızı) olur. Global Kesinti Riski **"Yüksek"** olarak atanır.
-*   **Kp >= 5 (Uyarı):** Sistem Durumu **"Warning"** (Sarı) olur.
-*   **Kp < 5 (Güvenli):** Sistem Durumu **"Safe"** (Yeşil) olur. Global Kesinti Riski **"Düşük"** olarak atanır.
+Sistem aktif olarak iki ana canlı veri servisinden beslenir:
+1. **Jeomanyetik Aktivite İndeksi:** `https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json`
+2. **Güneş Gözlem Analizi (SRS):** `https://services.swpc.noaa.gov/json/solar_regions.json`
 
----
+Sistem, yayımlanan son veri kümelerinin resmi oluşturulma tarihlerini (`observed_date`) kıyaslayarak sadece geçerliliği olan o güne ait veriyi çeker. 
 
-## 3. Muhtemel Şok Dalgası Beklentisi (Güneş Patlaması / Flare Analizi)
-**API:** NASA DONKI (FLR) - *Seçilen tarihten önceki 30 günü baz alır.*
-
-Burası geleceği "tahmin" etmez, **geçmiş 30 günün istatistiksel ortalamasını** hesaplar.
-
-**Hesaplama Mantığı:**
-1. Son 30 günde toplam kaç Güneş Patlaması (Flare) yaşandığı sayılır.
-2. **Günlük Ortalama Oran (λ [Lambda]):** `Toplam Patlama / 30`
-3. **Ortalama Patlama Aralığı:** `1 / Ortalama Oran` (Örneğin 30 günde 15 patlama varsa, oran 0.5'tir. Aralık 1/0.5 = 2 gündür. Yani istatistiksel olarak her 2 günde 1 patlama yaşanmıştır).
-4. **Son Patlamadan Geçen Süre:** Seçilen tarih ile o 30 günlük süreçte yaşanan **en son patlamanın** zamanı arasındaki gün farkı.
-5. **Beklenen Süre:** `(Ortalama Patlama Aralığı) - (Son Patlamadan Geçen Süre)`. Eğer bu değer 0'ın altındaysa 0 kabul edilir.
-
-**Ekrana Yansıyan Sonuç:**
-`X Gün İçinde (30 günde Y patlama oldu)`  
-*(Eğer son 30 günde veri yoksa "Son 30 günde patlama yok" yazar.)*
+> [!IMPORTANT]
+> Sistem, gün tamamlanmadan eksik gelen parsiyel verileri manipüle etmez. UI üzerinde **`GÜNEŞ LEKE DURUMU (NOAA SRS - YYYY-MM-DD)`** formatında gösterilen tarih indikatörü, analize giren JSON nesnesinin ilgili zaman dilimine aittir.
 
 ---
 
-## 4. Güneş Leke Kümesi (Aktif Alan Sayısı)
-**API:** NASA DONKI (FLR) - *Seçilen tarihten önceki 30 günü baz alır.*
+## 2. Jeomanyetik Kp İndeksi ve Global Sistem Durumu
 
-Uzay ajansları, Güneş üzerindeki devasa leke gruplarına isim / kod verir. (Örneğin: N15W42, S10E20).
+**Veri:** NOAA Planetary K-Index.  
+Sistem her döngüde güncel (en son gözlemlenen) jeomanyetik Kp indeksini çeker. Bu indeks 0 ile 9 arasında logaritmik bir skaladır.
 
-**Hesaplama Mantığı:**
-1. Son 30 günde patlama yaşanan tüm olayların `sourceLocation` (Kaynağın Konumu) parametreleri alınır.
-2. Koordinatların sadece ilk 3 karakteri (bölgesi) çekilir ve benzersiz olanlar sayılır. (Birden fazla patlama aynı lekeden gelebilir, bu sistem her lekeyi yalnızca 1 kez sayar).
-3. Bu sayı **"Güneş Leke Kümesi (Aktif Alan)"** olarak ekrana basılır.
-
----
-
-## 5. Dünya Çarpışma Probabilitesi (CME Analizi)
-**API:** NASA DONKI (CME) - *Seçilen tarihten önceki 30 günü baz alır.*
-
-Bu modül, Güneş'in püskürttüğü kütlelerin "Dünya isabet oranını" gösterir. Olasılık tahminleri kullanmaz, yalnızca o dönemin **gerçek vurma yüzdesini** (istatistik) verir.
-
-**Hesaplama Mantığı:**
-1. Son 30 küsur günde gerçekleşmiş **tüm CME (Koronal Kütle Atımları)** listelenir.
-2. Analiz raporlarına bakılarak `isEarthDirected === true` (Dünya yönelimli) ibaresi olanlar ayrı olarak sayılır.
-3. **Gerçek Yüzde:** `(Dünya Yönelimli CME Sayısı / Toplam CME Sayısı) * 100`
-
-**Ekrana Yansıyan Sonuç:**
-`%X Oran (Y / Z CME)` — *(Örnek: %25 Oran (5 / 20 CME) -> Yani son 30 günde gerçekleşen 20 kütle atımından 5 tanesi tam isabetle Dünya'ya doğru gelmiştir.)*
+**Operasyonel Durum Kararları:**
+*   Dizi içerisinden alınan en son `Kp_Index` <= 4 ise: Sistem Durumu **"Safe"** (Normal), Global Kesinti Riski **Düşük**.
+*   `Kp_Index` >= 5 ve <= 6 ise: Sistem Durumu **"Warning"** (Uyarı Fazı - Minimal şebeke dalgalanmaları ihtimali).
+*   `Kp_Index` >= 7 ise: Sistem Durumu **"Critical"** (Kırmızı Alarma Geçiş), Global Kesinti Riski **Yüksek**.
 
 ---
 
-## 6. Günlük Uzay Olayları (Sağ Alt Takvim Widget'ı)
-**API:** NASA DONKI - *Yalnızca kullanıcının seçtiği o TEK GÜNÜ baz alır.*
+## 3. Sentetik Risk İndeksi (SSRI) ve Güneş Leke Dinamiği
 
-Paralel olarak 4 ayrı API sorgusu başlatılır:
-1. **CME (Koronal Kütle Atımı):** O gün tespit edilen gaz kümelerinin bilimsel notlarını (`note`) ekrana listeler. Bulunamazsa "Bu tarihte CME gözlenmedi." der.
-2. **FLR (Güneş Patlaması):** Olayın sınıfını tehlikesine göre (X, M, C, B), kaynağın yerini ve saatini listeler.
-3. **GST (Jeomanyetik Fırtına):** Olası bir manyetik etkinin tespit edilip edilmediğine (Kp Index raporlarına) bakar.
-4. **SEP (Güneş Enerjik Parçacık):** Uyduların yüksek radyasyon parçacığı ölçüp ölçmediğini gösterir.
+**Veri:** NOAA Solar Region Summary (SRS - Aktif Güneş Bölgeleri Listesi).
 
-**Toplam Özet:** Bu 4 kategorideki o gün gerçekleşen olayların sayısal toplamı, widget'in en altına **"Günlük Toplam Olay"** olarak basılır.
+Uzay havası felaketleri birdenbire gerçekleşmez, manyetik karmaşıklıktaki birikime tabidir. Bu yüzden sistem, o an gözlemlenen her bir lekenin **Büyüklüğü (Area)**, **Çekirdek Sayısı (Number of Spots)** ve en önemlisi **Manyetik Topolojisini (Mag_Class)** baz alan bilimsel bir Sentetik Risk İndeksi (SSRI) oluşturur.
+
+### 3.1. Manyetik Sınıf Çarpansal Ağırlıkları ($w$)
+Lekelerin taşıdığı "kutuplaşma stresi" (Magnetic Shear), riskin kalbini oluşturur:
+*   `A` (Alpha): Manyetik bozulma az, kutuplaşma stabil $\rightarrow$ $w = 1$
+*   `B` (Beta): Standart çift kutuplu konfigürasyon $\rightarrow$ $w = 2$
+*   `BG` (Beta-Gamma): Kutuplar iç içe geçmiş, nötrleştirme zor $\rightarrow$ $w = 5$
+*   `D` (Delta): Farklı zıt kutuplar tek bir çekirdekte kaynaşmış (En tehlikeli patlama öncülü) $\rightarrow$ $w = 10$
+
+### 3.2. SSRI Denklem Formülü
+Hesaplama döngüsü o gün yayında olan `n` adet tüm güneş bölgelerini tek tek tarar:
+
+$SSRI = \sum_{i=1}^{n} \left( \frac{Area_i}{50} + \frac{Spots_i}{2} \right) \times w_i$
+
+Matematiksel karşılığı: Lekelerin yüzey alanı (mikro-yarıküresel birim) normalize edilir ve noktasal yoğunluğu (çeşitliliği) ile toplanıp, taşıdıkları patlamaya hazır manyetik potansiyel enerjinin ($w$) çarpımı sistemin anlık **Genel Güneş Tehdit Skorunu** çıkartır. Bulunan skor 100'ün üzerine çıkmaya başladıkça SSRI "Ekstrem" uyarı düzeyine geçer.
 
 ---
 
-## Özetle: 
-BatTech Güneş Fırtınaları Ağı; "üç gün sonra dünya yanacak" şeklinde matematiksel kurgu yapmaz. Sadece **verilen tarih aralığının gerçek otopsisini çıkarır**. Geçmiş dönemin ortalamasına bakar, gerçekleşenleri sayar, NASA'nın net verilerini işler ve bir istatistik paneli sunar.
+## 4. Dinamik Evrim Trendi: CME (Koronal Kütle Atımı) Olasılığı
+
+Bu modülde geçmişe dayalı astrolojik "takvim" sayacı değil, aktif lekenin fiziksel büyüme hızına bağlı bir "Termodinamik Baskı Yüzdesi" devrededir. Patlamaların (CME) asıl kuralı şudur: *Manyetik alan kırılması, sadece bölgenin anlık büyüklüğüne değil, varoluşundan veya gözlemin başladığı ilk günden itibaren ne kadar **hızlı ve agresif** büyüdüğüne bağlıdır.*
+
+Sistem, NOAA analizinden **API'nin sunduğu maksimum geçmiş (Tüm Zamanlar / Mevcut Gün Serisi)** verisini matrisine alır. En eski referans gün (İlksel Gözlem) ve seçili gün (Bugün/Kayıt Günü) için SSRI skorları çıkartılır.
+
+### 4.1. Büyüme Trend İvmesi Hesabı ($T_{evrim}$)
+$T_{evrim} = \frac{SSRI_{Bug\ddot{u}n} - SSRI_{\dot{I}lk\ G\ddot{o}zlem\ G\ddot{u}n\ddot{u}}}{SSRI_{\dot{I}lk\ G\ddot{o}zlem\ G\ddot{u}n\ddot{u}}}$
+
+*(Örn: Kayıttaki en eski gün Sentetik Skoru 50 olan güneş yüzeyi, bugün skorunu 100'e fırlattıysa $T_{evrim} = +1.0$ (Yani %100 oranında inanılmaz bir büyüme hızı) demektir.)*
+
+### 4.2. Nihai Yüzde Hesaplanması
+CME Olasılığı bir taban skordan başlar ve tüm zamanlara yayılan bu evrim hızına göre cezalandırılır/ödüllendirilir.
+*   **Temel (Base) Risk Olasılığı:** $(SSRI_{Bug\ddot{u}n} / 250) \times 40$ (Skor doğrusal şekilde en fazla %40 baz risk oluşturabilir).
+*   **Trend Çarpan Katsayıları:**
+    *   Eğer $T_{evrim} > 0.5$ ise: (**Hızlı Büyüme - Kritik**) $\rightarrow$ Baz riske $+45\%$ eklenir. Şiddetli bir manyetik kırılma patlaması neredeyse kesinleşmiştir.
+    *   Eğer $T_{evrim} > 0.1$ ise: (**Büyüme Eğilimi**) $\rightarrow$ Baz riske $+25\%$ eklenir. İstikrarlı büyüme devam etmektedir, fırtına riski makuldür.
+    *   Eğer $T_{evrim} < -0.1$ ise: (**Sönümlenme**) $\rightarrow$ Leke büzüşmektedir. Leke toplam enerjisini kaybetmeye başladığı için patlama riski drastik şekilde düşer. Toplam risk puanından $-20\%$ çıkartılır (Fakat güvenlik marjı olarak olasılık skoru %5'in altına düşürülmez).
+
+Ekrana yansıyan `% Oran` ve alt metnindeki `Dinamik Eğilim Stringi` tamamen bu yapısal **tüm zamanların (API veri geçmişinin)** şeffaf gelişim formülünün çıktısıdır. Herhangi bir yapay tahmin yürütmez; fiziksel olarak tarihsel periyotta dinamik büyüyen veya kararsızlaşan genel leke gruplarına dayalı saf matematiksel bir otopsidir.

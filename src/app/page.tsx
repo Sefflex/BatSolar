@@ -3,9 +3,9 @@
 import { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
 import axios from "axios";
-import { format, subDays, differenceInDays } from "date-fns";
+import { format, subDays } from "date-fns";
 import { 
-  Search, Navigation, Activity, Sun, AlertTriangle, ShieldCheck, Info, Flame, Target, CalendarDays, Loader2, Zap, Wind, Radio
+  Search, Navigation, Activity, Sun, AlertTriangle, ShieldCheck, Info, Flame, Cpu
 } from "lucide-react";
 
 // Dynamically import ThreeGlobeComponent to disable SSR
@@ -21,111 +21,242 @@ export default function AppInterface() {
   
   // Modals Data Variables
   const [currentKp, setCurrentKp] = useState<number>(0);
-  const [latestCME, setLatestCME] = useState<any>(null);
-  const [earthDirectedProbability, setEarthDirectedProbability] = useState<string>("Hesaplanıyor...");
-  const [flareEstimateDays, setFlareEstimateDays] = useState<string>("Analiz Ediliyor...");
-  const [sunspotsActive, setSunspotsActive] = useState<number>(0);
   const [systemSafety, setSystemSafety] = useState<"Safe" | "Warning" | "Critical">("Safe");
 
-  // Takvim Widget State
+  // Takvim
   const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
-  const [dateData, setDateData] = useState<{cme: any[], flr: any[], gst: any[], sep: any[]} | null>(null);
-  const [dateLoading, setDateLoading] = useState(false);
+  const [availableDates, setAvailableDates] = useState<string[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
 
-  // ===== VERİ MOTORU — Seçilen tarihe göre GERÇEK veriler =====
+  const [kpCache, setKpCache] = useState<any[]>([]);
+
+  // SRS Ham Veri (tüm tarihler)
+  const [allRegionsCache, setAllRegionsCache] = useState<any[]>([]);
+
+  // SRS Hesaplanan Veriler (seçilen tarihe göre)
+  const [solarSummary, setSolarSummary] = useState<{
+    totalArea: number;
+    totalSpots: number;
+    highestMagClass: string;
+    threatScore: number;
+    riskLevel: string;
+    riskColor: string;
+    regionCount: number;
+  } | null>(null);
+
+  const [cmePrediction, setCmePrediction] = useState<{
+    probability: number;
+    trendStr: string;
+    evolutionTrend: number;
+    totalDays: number;
+    flareClass: string;
+  } | null>(null);
+
+  // GSM Simulator States
+  const [simBx, setSimBx] = useState<number>(0);
+  const [simBy, setSimBy] = useState<number>(0);
+  const [simBz, setSimBz] = useState<number>(0);
+  const [simHelicity, setSimHelicity] = useState<"CW" | "CCW">("CW"); // Saat yönü (CW), tersi (CCW)
+  const [simulatedKp, setSimulatedKp] = useState<number>(0);
+
+  const [srsDate, setSrsDate] = useState<string>("Yükleniyor...");
+
+  // ===== SSRI HESAPLAMA FONKSİYONU (Tek kaynak, tutarlı) =====
+  const calculateScoreForDate = (regions: any[], targetDate: string) => {
+    const dateRegions = regions.filter((r: any) => r.observed_date === targetDate);
+    if (dateRegions.length === 0) return null;
+
+    let totalArea = 0;
+    let totalSpots = 0;
+    let highestMagClass = "A";
+    let maxMagWeight = 0;
+    let threatScore = 0;
+
+    dateRegions.forEach((reg: any) => {
+      const area = reg.area || 0;
+      totalArea += area;
+      totalSpots += (reg.number_spots || 0);
+
+      const mc = reg.mag_class || "A";
+      let w = 1;
+      if (mc === "B" || mc === "Beta") w = 2;
+      else if (mc === "BG" || mc === "Beta-Gamma") w = 5;
+      else if (mc.includes("D") || mc.includes("Delta")) w = 10;
+
+      if (w > maxMagWeight) {
+        maxMagWeight = w;
+        highestMagClass = mc;
+      }
+
+      // SSRI = Σ ((Area_i / 50) + (Spots_i / 2)) × w_i
+      threatScore += ((area / 50) + ((reg.number_spots || 0) / 2)) * w;
+    });
+
+    return {
+      totalArea,
+      totalSpots,
+      highestMagClass,
+      threatScore: Math.round(threatScore),
+      regionCount: dateRegions.length,
+    };
+  };
+
+  // ===== 1) İLK YÜKLEME: Kp (canlı) + SRS tüm veriyi çek ve cache'le =====
   useEffect(() => {
-    if (!selectedDate) return;
-    const fetchAllData = async () => {
-      setDateLoading(true);
-      const nasaApiKey = "CTmdlV8numR97GMDkzbVtmoUg76ielOiYjnneTxf";
-      const selDate = new Date(selectedDate);
-
-      // Seçilen tarihten önceki 30 günlük gerçek veriyi çek
-      const endDateStr = selectedDate;
-      const startDateStr = format(subDays(selDate, 30), "yyyy-MM-dd");
-
+    const fetchInitialData = async () => {
+      setDataLoading(true);
       try {
-        // 1. Kp Index (canlı)
+        // Kp Index (her zaman canlı)
         const kpRes = await axios.get("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json");
         const kpData = kpRes.data;
         if (kpData && kpData.length > 1) {
-          const kpVal = parseFloat(kpData[kpData.length - 1][1]);
-          setCurrentKp(kpVal);
-          if (kpVal >= 7) setSystemSafety("Critical");
-          else if (kpVal >= 5) setSystemSafety("Warning");
-          else setSystemSafety("Safe");
+          setKpCache(kpData.slice(1));
         }
 
-        // 2. Seçilen tarih aralığı için NASA DONKI verileri (30 günlük)
-        const cmeRes = await axios.get(`https://api.nasa.gov/DONKI/CME?startDate=${startDateStr}&endDate=${endDateStr}&api_key=${nasaApiKey}`);
-        const cmeData = cmeRes.data || [];
-        const flrRes = await axios.get(`https://api.nasa.gov/DONKI/FLR?startDate=${startDateStr}&endDate=${endDateStr}&api_key=${nasaApiKey}`);
-        const flrData = flrRes.data || [];
+        // SRS tüm veriyi çek
+        const srsRes = await axios.get("https://services.swpc.noaa.gov/json/solar_regions.json");
+        const allRegions: any[] = srsRes.data || [];
+        setAllRegionsCache(allRegions);
 
-        // ===== ŞOK DALGASI ANALİZİ (Gerçek Verilerle) =====
-        if (flrData.length > 0) {
-           const lambdaDaily = flrData.length / 30;
-           const latestFlare = new Date(flrData[flrData.length - 1].beginTime);
-           const daysSinceLast = Math.max(0, differenceInDays(selDate, latestFlare));
-           const meanInterval = lambdaDaily > 0 ? Math.round(1 / lambdaDaily) : 99;
-           const nextExpected = Math.max(0, meanInterval - daysSinceLast);
+        // Mevcut tarihleri çıkar ve sırala
+        const dateSet = new Set<string>();
+        allRegions.forEach((r: any) => { if (r.observed_date) dateSet.add(r.observed_date); });
+        const sortedDates = Array.from(dateSet).sort().reverse();
+        setAvailableDates(sortedDates);
 
-           setFlareEstimateDays(`${nextExpected} Gün (${flrData.length} flare/30gün)`);
-
-           // Aktif güneş lekesi bölgeleri
-           const regions = new Set<string>();
-           flrData.forEach((f: any) => { if (f.sourceLocation) regions.add(f.sourceLocation.substring(0,3)) });
-           setSunspotsActive(regions.size);
-        } else {
-           setFlareEstimateDays("Son 30 günde patlama yok");
-           setSunspotsActive(0);
+        // En güncel tarihi seç
+        if (sortedDates.length > 0) {
+          setSelectedDate(sortedDates[0]);
         }
-
-        // ===== DÜNYA ÇARPIŞMA ANALİZİ (Gerçek CME Verileriyle) =====
-        if (cmeData.length > 0) {
-          const latest = cmeData[cmeData.length - 1];
-          setLatestCME(latest);
-          let earthDirCount = 0;
-          cmeData.forEach((item: any) => {
-            if (item.cmeAnalyses) {
-              item.cmeAnalyses.forEach((a: any) => {
-                if (a.isEarthDirected) earthDirCount++;
-              });
-            }
-          });
-          const earthDirRate = Math.round((earthDirCount / cmeData.length) * 100);
-          setEarthDirectedProbability(
-            earthDirCount > 0
-              ? `${earthDirRate}% (${earthDirCount}/${cmeData.length} CME)`
-              : "0% (Sıfır İhtimal)"
-          );
-        } else {
-          setEarthDirectedProbability("0% (Veri Yok)");
-          setLatestCME(null);
-        }
-
-        // ===== TAKVİM WİDGET: Seçilen günün detaylı verileri =====
-        const [cmeDay, flrDay, gstDay, sepDay] = await Promise.allSettled([
-          axios.get(`https://api.nasa.gov/DONKI/CME?startDate=${selectedDate}&endDate=${selectedDate}&api_key=${nasaApiKey}`),
-          axios.get(`https://api.nasa.gov/DONKI/FLR?startDate=${selectedDate}&endDate=${selectedDate}&api_key=${nasaApiKey}`),
-          axios.get(`https://api.nasa.gov/DONKI/GST?startDate=${selectedDate}&endDate=${selectedDate}&api_key=${nasaApiKey}`),
-          axios.get(`https://api.nasa.gov/DONKI/SEP?startDate=${selectedDate}&endDate=${selectedDate}&api_key=${nasaApiKey}`),
-        ]);
-        setDateData({
-          cme: cmeDay.status === 'fulfilled' ? (cmeDay.value.data || []) : [],
-          flr: flrDay.status === 'fulfilled' ? (flrDay.value.data || []) : [],
-          gst: gstDay.status === 'fulfilled' ? (gstDay.value.data || []) : [],
-          sep: sepDay.status === 'fulfilled' ? (sepDay.value.data || []) : [],
-        });
-
       } catch (err) {
-        console.error("Data fetch error", err);
+        console.error("Initial data fetch error", err);
       } finally {
-        setDateLoading(false);
+        setDataLoading(false);
       }
     };
-    fetchAllData();
-  }, [selectedDate]);
+    fetchInitialData();
+  }, []);
+
+  // ===== 2) SEÇİLEN TARİH DEĞİŞTİĞİNDE: Hesaplamaları yeniden yap =====
+  useEffect(() => {
+    if (allRegionsCache.length === 0 || !selectedDate) return;
+
+    const result = calculateScoreForDate(allRegionsCache, selectedDate);
+    if (!result) {
+      setSolarSummary(null);
+      setCmePrediction(null);
+      setSrsDate(selectedDate);
+      return;
+    }
+
+    setSrsDate(selectedDate);
+
+    // Kp Index (Takvime Göre)
+    let dayKp = 0;
+    if (kpCache.length > 0) {
+      const todayKps = kpCache.filter((row: any) => typeof row[0] === "string" && row[0].startsWith(selectedDate));
+      if (todayKps.length > 0) {
+        dayKp = Math.max(...todayKps.map((row: any) => parseFloat(row[1]) || 0));
+      }
+    }
+    setCurrentKp(dayKp);
+    if (dayKp >= 7) setSystemSafety("Critical");
+    else if (dayKp >= 5) setSystemSafety("Warning");
+    else setSystemSafety("Safe");
+
+    let riskLevel = "Stabil";
+    let riskColor = "text-green-400";
+    if (result.threatScore >= 200) { riskLevel = "Ekstrem (CME Beklentisi Yüksek)"; riskColor = "text-purple-400"; }
+    else if (result.threatScore >= 100) { riskLevel = "Kritik (Şiddetli)"; riskColor = "text-red-400"; }
+    else if (result.threatScore >= 40) { riskLevel = "Uyarı (Orta Düzey)"; riskColor = "text-orange-400"; }
+
+    setSolarSummary({
+      totalArea: result.totalArea,
+      totalSpots: result.totalSpots,
+      highestMagClass: result.highestMagClass,
+      threatScore: result.threatScore,
+      riskLevel,
+      riskColor,
+      regionCount: result.regionCount,
+    });
+
+    // API'nin Sağladığı Tüm Geçmiş Üzerinden Evrim Analizi (HER ZAMAN GÜNCEL TARIHE GÖRE)
+    const latestDate = availableDates[0] || selectedDate;
+    const latestResult = calculateScoreForDate(allRegionsCache, latestDate);
+    
+    const pastDates = availableDates.filter(d => d <= latestDate).sort().reverse();
+    const totalDaysAvailable = pastDates.length;
+    
+    let baseScore = latestResult?.threatScore ?? 0;
+    if (totalDaysAvailable > 1) {
+      const oldestDateStr = pastDates[pastDates.length - 1]; // En eski tarih
+      baseScore = calculateScoreForDate(allRegionsCache, oldestDateStr)?.threatScore ?? baseScore;
+    }
+
+    const currentScore = latestResult?.threatScore ?? 0;
+    const evolutionTrend = baseScore > 0 ? ((currentScore - baseScore) / baseScore) : 0;
+
+    let cmeProbability = Math.min(40, (currentScore / 250) * 40);
+    if (evolutionTrend > 0.5) cmeProbability += 45;
+    else if (evolutionTrend > 0.2) cmeProbability += 25;
+    else if (evolutionTrend < -0.1) cmeProbability = Math.max(5, cmeProbability - 20);
+    cmeProbability = Math.round(Math.min(99, Math.max(1, cmeProbability)));
+
+    let trendStr = "Stabil";
+    if (evolutionTrend > 0.5) trendStr = "Hızlı Büyüme (Kritik)";
+    else if (evolutionTrend > 0.1) trendStr = "Büyüme Eğilimi";
+    else if (evolutionTrend < -0.1) trendStr = "Sönümlenme";
+
+    let flareClass = "C-Sınıfı";
+    const maxMag = latestResult?.highestMagClass || "";
+    const totalAr = latestResult?.totalArea || 0;
+
+    if (maxMag.includes("D") || maxMag.includes("Delta")) {
+      flareClass = totalAr > 500 ? "X-Sınıfı+" : "X-Sınıfı";
+    } else if (maxMag.includes("BG") || maxMag.includes("Beta-Gamma")) {
+      flareClass = totalAr > 300 ? "M-Sınıfı+" : "M-Sınıfı";
+    } else if (maxMag.includes("B") || maxMag.includes("Beta")) {
+      flareClass = "C-Sınıfı";
+    }
+
+    setCmePrediction({ probability: cmeProbability, trendStr, evolutionTrend, totalDays: totalDaysAvailable, flareClass });
+  }, [selectedDate, allRegionsCache, availableDates, kpCache]);
+
+  // ===== 3) GSM SIMULATOR ENGINE =====
+  useEffect(() => {
+    if (!cmePrediction) return;
+
+    // 1. Base Kp Determination from Flare Class (Namlu Çapı = Olası Mermi Kütlesi)
+    let baseKp = 1;
+    if (cmePrediction.flareClass.includes("X")) baseKp = 4.5;
+    else if (cmePrediction.flareClass.includes("M")) baseKp = 3;
+    else baseKp = 1.5;
+
+    // 2. Bz Component Effect (Kalkan Delinmesi - En Yüksek Faktör)
+    let bzEffect = 0;
+    if (simBz > 0) {
+      // Pozitif Bz (Kuzeye Dönük) -> kalkanı delmez, dünyadan püskürtülür
+      bzEffect = -1; // Manyetosfer baskılar
+    } else if (simBz < 0) {
+      // Negatif Bz (Güneye Dönük) -> Southward IMF, manyetik bağlanma başlar, kalkan yarılır. (Max 50'de +4.5 ekstra Kp)
+      bzEffect = (Math.abs(simBz) / 50) * 4.5;
+    }
+
+    // 3. Helicity Multiplier (Sarmal Dönüş Yönünün Şiddet Artırımı / Rezonansı)
+    let helicityMultiplier = 1;
+    if (simBz < 0 && simHelicity === "CW") helicityMultiplier = 1.15; // Güney + Saat Yönü yıkıcı sinerji
+    else if (simBz > 0 && simHelicity === "CCW") helicityMultiplier = 0.85;
+
+    let totalSimKp = (baseKp + bzEffect) * helicityMultiplier;
+    
+    // 4. By Component Effect (Alacakaranlık / Şafak sapması)
+    const byEffect = (Math.abs(simBy) / 50) * (-0.3); // Şiddeti ufak saptırır
+    totalSimKp += byEffect;
+
+    // Boundary Limits
+    totalSimKp = Math.max(0, Math.min(9, totalSimKp));
+    setSimulatedKp(Math.round(totalSimKp * 10) / 10);
+  }, [simBx, simBy, simBz, simHelicity, cmePrediction]);
 
 
   // Handle Search
@@ -228,49 +359,79 @@ export default function AppInterface() {
             </div>
           </div>
 
-          {/* Middle Left: Analysis Panel */}
-          <div className="bg-black/30 backdrop-blur-2xl border border-white/10 p-6 rounded-3xl shadow-2xl flex flex-col gap-5 flex-1 overflow-y-auto custom-scrollbar group hover:bg-black/40 transition-all duration-500">
-            <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2">
-               <Info className="w-3 h-3" /> Astronomik Bölge Açıklaması
-            </h2>
+          {/* GSM Space Weather Simulator */}
+          <div className="bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl flex flex-col gap-4 group hover:bg-black/40 transition-all duration-500 relative overflow-hidden">
+            <div className="absolute top-0 left-0 w-32 h-32 bg-purple-600/10 blur-3xl rounded-full z-0 pointer-events-none" />
+            
+            <div className="relative z-10 flex justify-between items-start">
+              <div className="flex flex-col gap-1">
+                <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2">
+                   <Cpu className="w-3 h-3 text-purple-400" /> Manyetik Simülatör (GSM)
+                </h2>
+              </div>
+              <span className={`text-[9px] font-mono px-2 py-0.5 rounded border uppercase tracking-wider ${simulatedKp >= 7 ? 'bg-red-500/20 text-red-500 border-red-500/30' : simulatedKp >= 5 ? 'bg-orange-500/20 text-orange-400 border-orange-500/30' : 'bg-[#0a84ff]/20 text-[#0a84ff] border-[#0a84ff]/30'}`}>
+                SİMÜLE Kp Etkisi
+              </span>
+            </div>
 
-            <div>
-              <div className="text-3xl font-light tracking-tight mb-1 flex items-center justify-between">
-                <span>RİSK ANALİZİ</span>
-                <span className="px-3 py-1 rounded-full bg-white/10 text-xs font-mono backdrop-blur-md border border-white/10 flex items-center gap-2">
-                   <Activity className="w-3 h-3 text-[#0a84ff]" /> Kp {currentKp.toFixed(2)}
+            <div className="relative z-10 flex items-end gap-3 border-b border-white/5 pb-4 mt-1">
+              <div className="flex flex-col">
+                <span className="text-[10px] text-white/50 uppercase font-mono tracking-widest">Tahmini Kp İndeksi</span>
+                <span className="text-5xl font-light tracking-tight font-mono text-white">{simulatedKp.toFixed(1)}</span>
+              </div>
+              <div className="flex flex-col pb-1 ml-auto text-right">
+                <span className="text-[9px] text-white/40 uppercase font-bold">Tahmini Fırtına Şiddeti</span>
+                <span className={`text-sm font-bold tracking-wider uppercase ${simulatedKp >= 8 ? 'text-purple-400' : simulatedKp >= 6 ? 'text-red-400' : simulatedKp >= 4 ? 'text-orange-400' : 'text-[#0a84ff]'}`}>
+                   {simulatedKp >= 8.5 ? 'G5 (Ekstrem Fırtına)' : 
+                    simulatedKp >= 7.5 ? 'G4 (Şiddetli Fırtına)' : 
+                    simulatedKp >= 6.0 ? 'G3 (Güçlü Fırtına)' : 
+                    simulatedKp >= 4.5 ? 'G2 (Orta Fırtına)' : 
+                    simulatedKp >= 3.0 ? 'G1 (Minör Fırtına)' : 'G0 (Stabil Rüzgar)'}
                 </span>
               </div>
-              <p className={`text-base font-medium mt-3 ${
-                   currentKp >= 7 ? 'text-red-400' : 'text-green-400'
-              }`}>{calculateLocalizedRisk()}</p>
             </div>
 
-            <div className="bg-white/5 rounded-2xl p-4 border border-white/5 relative overflow-hidden">
-               <div className="absolute top-0 right-0 w-24 h-24 bg-[#0a84ff]/20 blur-2xl rounded-full" />
-               <span className="text-[10px] text-white/40 uppercase font-bold block mb-2">NASA DONKI Sentezi</span>
-               <p className="text-xs text-white/70 leading-relaxed font-light">
-                 {latestCME 
-                   ? `Bölgeden tespit edilen gezegensel şok dalgası bilimsel günlüğü: ${latestCME.note}` 
-                   : 'Gezegenimizi tehdit eden masif bir bulut gözlenmedi. Radyo iletişim kanalları bu enlemde temiz.'}
-               </p>
-            </div>
+            <div className="relative z-10 flex flex-col gap-5 mt-2">
+               {/* Helicity Toggle */}
+               <div className="flex items-center justify-between p-2 rounded-xl border border-white/5 bg-black/50">
+                 <span className="text-[9px] text-white/60 uppercase font-bold tracking-wider pl-2">Sarmal Yönü (Helicity)</span>
+                 <div className="flex gap-1 p-1 rounded-lg">
+                   <button onClick={() => setSimHelicity("CCW")} className={`px-4 py-1 text-[9px] font-bold uppercase rounded-md transition-all ${simHelicity === "CCW" ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/70'}`}>Saat Yönünün Tersinde</button>
+                   <button onClick={() => setSimHelicity("CW")} className={`px-4 py-1 text-[9px] font-bold uppercase rounded-md transition-all ${simHelicity === "CW" ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/70'}`}>Saat Yönünde</button>
+                 </div>
+               </div>
 
-            <div className="mt-auto grid grid-cols-2 gap-3 pt-4 border-t border-white/5">
-                <div className="flex flex-col">
-                  <span className="text-[9px] text-white/30 uppercase font-bold tracking-widest">Global Kesinti Riski</span>
-                  <span className="text-xl font-light text-white">{currentKp >= 7 ? 'Yüksek' : 'Düşük'}</span>
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-[9px] text-white/30 uppercase font-bold tracking-widest">Sistem Durumu</span>
-                  <span className={`text-xl font-light flex items-center gap-2 ${systemSafety === 'Safe' ? 'text-green-500' : 'text-red-500'}`}>
-                    {systemSafety === 'Safe' ? <ShieldCheck className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-                    {systemSafety}
-                  </span>
-                </div>
+               {/* Magnetic Vector Sliders */}
+               <div className="flex flex-col gap-4">
+                 {/* Bx */}
+                 <div className="flex flex-col gap-2">
+                   <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
+                     <span>B<sub className="-ml-0.5">x</sub></span> <span>{simBx} nT</span>
+                   </div>
+                   <input type="range" min="-30" max="30" step="1" value={simBx} onChange={(e) => setSimBx(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
+                 </div>
+                 
+                 {/* By */}
+                 <div className="flex flex-col gap-2">
+                   <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
+                     <span>B<sub className="-ml-0.5">y</sub></span> <span>{simBy} nT</span>
+                   </div>
+                   <input type="range" min="-30" max="30" step="1" value={simBy} onChange={(e) => setSimBy(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
+                 </div>
+
+                 {/* Bz (Critical) */}
+                 <div className="flex flex-col gap-2 mt-2">
+                   <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
+                     <span>B<sub className="text-[8px] -ml-1">z</sub></span>
+                     <span>{simBz} nT</span>
+                   </div>
+                   <input type="range" min="-50" max="50" step="1" value={simBz} onChange={(e) => setSimBz(parseInt(e.target.value))} className="w-full h-1 bg-white/10 shadow-[0_0_10px_rgba(255,255,255,0.1)] rounded-lg appearance-none cursor-pointer" />
+                 </div>
+               </div>
+
             </div>
           </div>
-          
+
           {/* Settings / Heatmap Toggle (Added based on user request) */}
           <button 
             onClick={() => setShowHeatmap(!showHeatmap)}
@@ -290,158 +451,110 @@ export default function AppInterface() {
           </button>
         </div>
 
-        {/* RIGHT COLUMN: Sun Data (sabit) + Calendar (scroll) */}
-        <div className="pointer-events-auto flex flex-col gap-4 w-full md:w-[340px] max-h-full">
+        {/* RIGHT COLUMN: Takvim + Güneş Verileri */}
+        <div className="pointer-events-auto flex flex-col gap-4 w-full md:w-[380px] max-h-full overflow-y-auto custom-scrollbar">
+
+          {/* OTONOM CME TAHMİN BİRİMİ (TAKVİMDEN BAĞIMSIZ) */}
+          <div className="flex-shrink-0 bg-black/40 backdrop-blur-3xl border border-[#0a84ff]/30 p-5 rounded-3xl shadow-[0_0_20px_rgba(10,132,255,0.15)] relative overflow-hidden group">
+            <div className="absolute top-[-30px] right-[-30px] w-[100px] h-[100px] bg-[#0a84ff]/20 blur-3xl rounded-full z-0 pointer-events-none" />
+            <h2 className="text-[#0a84ff]/80 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 relative z-10 mb-2">
+               <Activity className="w-3 h-3 text-[#0a84ff]" /> Canlı Patlama (CME) Riski
+            </h2>
+            <div className="relative z-10 flex flex-col gap-1 mt-2 border-t border-[#0a84ff]/10 pt-3">
+               <span className="text-white/50 text-[10px] uppercase font-bold block flex items-center gap-2">
+                 Tüm Zamanlar Evrimi ({cmePrediction?.totalDays ?? '?'} Gün)
+               </span>
+               <div className="flex items-end gap-3 mt-1">
+                 <span className={`text-4xl font-light tracking-widest font-mono ${(cmePrediction?.probability ?? 0) >= 50 ? 'text-red-400' : 'text-[#0a84ff]'}`}>
+                   %{cmePrediction?.probability ?? '?'}
+                 </span>
+                 <div className="flex flex-col border-l border-white/10 pl-3 pb-1 gap-1">
+                   <span className="text-[10px] text-white/50 font-mono tracking-widest uppercase mb-1">
+                     Trend: {cmePrediction?.trendStr || 'Hesaplanıyor...'}
+                   </span>
+                 </div>
+               </div>
+            </div>
+          </div>
           
-          {/* Güneş Sensörleri Widget — SABIT (küçülmez) */}
+          {/* Tarih Seçici (Takvim) */}
+          <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
+            <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 mb-4 border-b border-white/10 pb-3">
+               <Activity className="w-3 h-3 text-purple-400" /> Tarih Seçici — NOAA SRS Arşivi
+            </h2>
+            <select
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="w-full bg-white/5 border border-white/10 rounded-2xl py-3 px-4 text-sm text-white font-mono focus:outline-none focus:ring-2 focus:ring-purple-500/50 transition-all cursor-pointer [color-scheme:dark] appearance-none"
+            >
+              {availableDates.map((d) => (
+                <option key={d} value={d} className="bg-black text-white">{d}</option>
+              ))}
+            </select>
+            <span className="text-[9px] text-white/30 font-mono mt-2 block">
+              API'de {availableDates.length} gün mevcut ({availableDates[availableDates.length - 1] || '...'} → {availableDates[0] || '...'})
+            </span>
+          </div>
+
+          {/* Güneş Sensörleri Widget */}
           <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
             <div className="absolute top-[-50px] right-[-50px] w-[150px] h-[150px] bg-orange-600/20 blur-3xl rounded-full z-0 pointer-events-none" />
             
             <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 relative z-10 mb-6 border-b border-white/10 pb-3">
-               <Sun className="w-3 h-3 text-orange-400" /> Merkezi Yıldız Sensörleri
+               <Sun className="w-3 h-3 text-orange-400" /> Merkezi Yıldız Sensörleri — {srsDate}
             </h2>
 
             <div className="relative z-10 flex flex-col gap-6">
                
+               {/* Leke Sayısı + Alan */}
                <div className="bg-white/5 rounded-2xl p-4 border border-white/5">
-                 <span className="text-white/40 text-[10px] uppercase font-bold block mb-1">Güneş Leke Kümesi (Aktif Alan)</span>
+                 <span className="text-white/40 text-[10px] uppercase font-bold block mb-1">
+                   Güneş Leke Durumu (NN Toplamı)
+                 </span>
                  <div className="flex items-center gap-3">
                    <div className="flex -space-x-2">
                       <div className="w-8 h-8 rounded-full bg-orange-900/50 border border-orange-500/30 flex items-center justify-center shadow-[0_0_10px_rgba(249,115,22,0.5)]" />
                       <div className="w-8 h-8 rounded-full bg-orange-800/30 border border-orange-500/10 flex items-center justify-center backdrop-blur-sm" />
                    </div>
-                   <span className="text-xl font-light text-white tracking-widest">{sunspotsActive} <span className="text-sm text-white/50">Leke</span></span>
+                   <div className="flex flex-col">
+                     <span className="text-xl font-light text-white tracking-widest">{solarSummary?.totalSpots ?? 0} <span className="text-sm text-white/50">Leke</span></span>
+                     <span className="text-[10px] text-white/40 uppercase font-mono tracking-widest">
+                       Alan: {solarSummary?.totalArea ?? 0} µH · {solarSummary?.regionCount ?? 0} Bölge
+                     </span>
+                   </div>
                  </div>
                </div>
 
+               {/* SSRI */}
                <div className="flex flex-col gap-1">
-                 <span className="text-white/40 text-[10px] uppercase font-bold block">Muhtemel Şok Dalgası Beklentisi</span>
-                 <p className="text-2xl font-light text-white tracking-tight">{flareEstimateDays}</p>
-                 <span className="text-[10px] font-mono text-orange-300/60 mt-1 uppercase tracking-widest leading-relaxed">Derin uzay frekans analizinden elde edilen tahmini süre</span>
-               </div>
-
+                 <span className="text-white/40 text-[10px] uppercase font-bold block">Sentetik Risk İndeksi (SSRI)</span>
+                 <div className="flex items-end gap-2">
+                   <p className={`text-4xl font-light tracking-tight ${solarSummary?.riskColor || 'text-white'}`}>{solarSummary?.threatScore ?? 0}</p>
+                   <span className="text-[10px] font-mono text-white/50 uppercase tracking-widest mb-2">{solarSummary?.riskLevel || 'Hesap.'}</span>
+                 </div>
+                 <span className="text-[10px] font-mono text-orange-300/60 mt-1 uppercase tracking-widest leading-relaxed">
+                    Max Manyetik Sınıf: <strong className="text-orange-400">{solarSummary?.highestMagClass || '?'}</strong>
+                 </span>
+                </div>
+               
                <div className="h-[1px] w-full bg-gradient-to-r from-white/20 to-transparent" />
 
+               {/* KP İNDEKS SENSÖRÜ */}
                <div className="flex flex-col gap-1">
-                 <span className="text-white/40 text-[10px] uppercase font-bold block flex items-center gap-2">
-                   Dünya Çarpışma Probabilitesi
-                 </span>
-                 <div className="flex items-baseline gap-2">
-                   <p className={`text-4xl font-light tracking-tighter ${earthDirectedProbability.startsWith('100') ? 'text-red-500 shadow-[0_0_20px_rgba(239,68,68,0.3)]' : 'text-[#0a84ff]'}`}>
-                     {earthDirectedProbability.split(" ")[0]}
+                 <span className="text-white/40 text-[10px] uppercase font-bold block">Jeomanyetik Aktivite (Kp)</span>
+                 <div className="flex items-end gap-2">
+                   <p className={`text-4xl font-light tracking-tight ${systemSafety === 'Critical' ? 'text-red-500' : systemSafety === 'Warning' ? 'text-orange-400' : 'text-[#0a84ff]'}`}>
+                     {currentKp?.toFixed(1) || '0.0'}
                    </p>
-                   <span className="text-[10px] font-mono text-white/50 tracking-widest uppercase">{earthDirectedProbability.substring(earthDirectedProbability.indexOf(' ')+1)}</span>
+                   <span className="text-[10px] font-mono text-white/50 uppercase tracking-widest mb-2">
+                     {currentKp === 0 ? 'Veri Yok' : systemSafety}
+                   </span>
                  </div>
+                 <span className="text-[10px] font-mono text-[#0a84ff]/60 mt-1 uppercase tracking-widest leading-relaxed">
+                   API Durumu: {currentKp === 0 ? 'Geçmiş Kp Arşiv Dışında' : 'Senkronize'}
+                 </span>
                </div>
                
-            </div>
-          </div>
-
-          {/* ★ TAKVİM WİDGET — kendi içinde scroll */}
-          <div className="flex-1 min-h-0 bg-black/30 backdrop-blur-2xl border border-white/10 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500 flex flex-col">
-            <div className="absolute bottom-[-40px] left-[-40px] w-[120px] h-[120px] bg-purple-600/20 blur-3xl rounded-full z-0 pointer-events-none" />
-            
-            <h2 className="flex-shrink-0 text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 relative z-10 mb-3 border-b border-white/10 pb-3 px-5 pt-5">
-               <CalendarDays className="w-3 h-3 text-purple-400" /> Zaman Makinesi — Tarih Bazlı Veri Çekici
-            </h2>
-
-            <div className="relative z-10 flex flex-col gap-4 overflow-y-auto custom-scrollbar px-5 pb-5 flex-1 min-h-0">
-              {/* Tarih Seçici */}
-              <input
-                type="date"
-                value={selectedDate}
-                max={format(new Date(), 'yyyy-MM-dd')}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full bg-white/5 border border-white/10 rounded-2xl py-3 px-4 text-sm text-white font-mono focus:outline-none focus:ring-2 focus:ring-purple-500/50 transition-all cursor-pointer [color-scheme:dark]"
-              />
-
-              {/* Yükleniyor */}
-              {dateLoading && (
-                <div className="flex items-center justify-center gap-2 py-4 text-white/50 text-sm">
-                  <Loader2 className="w-4 h-4 animate-spin" /> Veriler Çekiliyor...
-                </div>
-              )}
-
-              {/* Sonuçlar */}
-              {dateData && !dateLoading && (
-                <div className="flex flex-col gap-3">
-                  
-                  {/* CME */}
-                  <div className="bg-white/5 rounded-2xl p-3 border border-white/5">
-                    <div className="flex items-center gap-2 mb-2">
-                      <Wind className="w-3.5 h-3.5 text-blue-400" />
-                      <span className="text-white/50 text-[10px] uppercase font-bold">CME (Koronal Kütle Atımı)</span>
-                      <span className={`ml-auto text-xs font-mono px-2 py-0.5 rounded-full ${dateData.cme.length > 0 ? 'bg-red-500/20 text-red-400' : 'bg-green-500/20 text-green-400'}`}>
-                        {dateData.cme.length} Olay
-                      </span>
-                    </div>
-                    {dateData.cme.length > 0 ? dateData.cme.slice(0, 3).map((c: any, i: number) => (
-                      <p key={i} className="text-[11px] text-white/60 leading-relaxed mb-1 border-l-2 border-blue-500/30 pl-2">
-                        {c.note?.substring(0, 120) || 'Detay mevcut değil'}...
-                      </p>
-                    )) : <p className="text-[11px] text-white/30">Bu tarihte CME gözlenmedi.</p>}
-                  </div>
-
-                  {/* FLR */}
-                  <div className="bg-white/5 rounded-2xl p-3 border border-white/5">
-                    <div className="flex items-center gap-2 mb-2">
-                      <Zap className="w-3.5 h-3.5 text-yellow-400" />
-                      <span className="text-white/50 text-[10px] uppercase font-bold">Güneş Patlaması (Flare)</span>
-                      <span className={`ml-auto text-xs font-mono px-2 py-0.5 rounded-full ${dateData.flr.length > 0 ? 'bg-orange-500/20 text-orange-400' : 'bg-green-500/20 text-green-400'}`}>
-                        {dateData.flr.length} Olay
-                      </span>
-                    </div>
-                    {dateData.flr.length > 0 ? dateData.flr.slice(0, 3).map((f: any, i: number) => (
-                      <div key={i} className="flex items-center gap-2 mb-1">
-                        <span className="text-xs font-mono text-yellow-300 bg-yellow-500/10 px-2 py-0.5 rounded-lg">{f.classType || '?'}</span>
-                        <span className="text-[11px] text-white/50">{f.sourceLocation || 'Bilinmiyor'}</span>
-                        <span className="text-[10px] text-white/30 ml-auto">{f.beginTime?.substring(11, 16) || ''}</span>
-                      </div>
-                    )) : <p className="text-[11px] text-white/30">Bu tarihte patlama kaydedilmedi.</p>}
-                  </div>
-
-                  {/* GST */}
-                  <div className="bg-white/5 rounded-2xl p-3 border border-white/5">
-                    <div className="flex items-center gap-2 mb-2">
-                      <AlertTriangle className="w-3.5 h-3.5 text-red-400" />
-                      <span className="text-white/50 text-[10px] uppercase font-bold">Jeomanyetik Fırtına</span>
-                      <span className={`ml-auto text-xs font-mono px-2 py-0.5 rounded-full ${dateData.gst.length > 0 ? 'bg-red-500/20 text-red-400' : 'bg-green-500/20 text-green-400'}`}>
-                        {dateData.gst.length} Olay
-                      </span>
-                    </div>
-                    {dateData.gst.length > 0 ? dateData.gst.slice(0, 2).map((g: any, i: number) => (
-                      <p key={i} className="text-[11px] text-white/60 leading-relaxed mb-1 border-l-2 border-red-500/30 pl-2">
-                        Kp Indexi: {g.allKpIndex?.[0]?.kpIndex || '?'} — {g.link ? 'Detaylı rapor mevcut' : 'Ek veri yok'}
-                      </p>
-                    )) : <p className="text-[11px] text-white/30">Bu tarihte fırtına kaydedilmedi.</p>}
-                  </div>
-
-                  {/* SEP */}
-                  <div className="bg-white/5 rounded-2xl p-3 border border-white/5">
-                    <div className="flex items-center gap-2 mb-2">
-                      <Radio className="w-3.5 h-3.5 text-cyan-400" />
-                      <span className="text-white/50 text-[10px] uppercase font-bold">Güneş Enerjik Parçacık</span>
-                      <span className={`ml-auto text-xs font-mono px-2 py-0.5 rounded-full ${dateData.sep.length > 0 ? 'bg-cyan-500/20 text-cyan-400' : 'bg-green-500/20 text-green-400'}`}>
-                        {dateData.sep.length} Olay
-                      </span>
-                    </div>
-                    {dateData.sep.length > 0 ? dateData.sep.slice(0, 2).map((s: any, i: number) => (
-                      <p key={i} className="text-[11px] text-white/60 leading-relaxed mb-1 border-l-2 border-cyan-500/30 pl-2">
-                        {s.instruments?.[0]?.displayName || 'Uydu'}: Olay tespit edildi
-                      </p>
-                    )) : <p className="text-[11px] text-white/30">Bu tarihte SEP olayı yok.</p>}
-                  </div>
-
-                  {/* Toplam Özet */}
-                  <div className="bg-gradient-to-r from-purple-500/10 to-blue-500/10 border border-purple-500/20 rounded-2xl p-3 text-center">
-                    <span className="text-[10px] text-white/40 uppercase font-bold block mb-1">Günlük Toplam Olay</span>
-                    <span className="text-2xl font-light text-white">
-                      {(dateData.cme.length + dateData.flr.length + dateData.gst.length + dateData.sep.length)}
-                    </span>
-                    <span className="text-sm text-white/40 ml-2">tespit</span>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
           
