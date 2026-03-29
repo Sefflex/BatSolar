@@ -411,10 +411,10 @@ export default function AppInterface() {
       </div>
 
       {/* 2. LAYER: HUD UI Overall Container */}
-      <div className="absolute inset-0 pointer-events-none z-10 p-4 md:p-6 lg:p-8 flex justify-between">
+      <div className="absolute inset-0 pointer-events-none z-10 p-4 md:p-6 lg:p-8 flex flex-col md:flex-row justify-between gap-4 md:gap-0 overflow-y-auto md:overflow-hidden custom-scrollbar">
         
         {/* --- SOL TARAFI: Araştırma, Zaman, Simülatör, Katman --- */}
-        <div className="pointer-events-auto flex flex-col gap-4 w-[260px] lg:w-[280px] xl:w-[320px] max-h-full overflow-y-auto custom-scrollbar pr-2 pb-6">
+        <div className="pointer-events-auto flex flex-col gap-4 w-full md:w-[260px] lg:w-[280px] xl:w-[320px] h-auto md:max-h-full overflow-visible md:overflow-y-auto custom-scrollbar pr-0 md:pr-2 shrink-0">
           
           {/* HARİTA SEÇ: Yörünge Hedefleme Kiti */}
           <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-4 shadow-xl">
@@ -578,8 +578,11 @@ export default function AppInterface() {
 
         {/* --- ORTA ÜST MODÜL KALDIRILDI: SAĞA TAŞINDI --- */}
 
+        {/* --- MOBİL İÇİN BOŞLUK (DÜNYA'YI GÖRMEK VE ÇEVİRMEK İÇİN) --- */}
+        <div className="w-full h-[35vh] md:hidden pointer-events-none shrink-0" />
+
         {/* --- SAĞ TARAFI: Veri Dashboard (HUD) --- */}
-        <div className="pointer-events-auto flex flex-col gap-4 w-[260px] lg:w-[280px] xl:w-[320px] max-h-full overflow-y-auto custom-scrollbar pl-2 pb-6">
+        <div className="pointer-events-auto flex flex-col gap-4 w-full md:w-[260px] lg:w-[280px] xl:w-[320px] h-auto md:max-h-full overflow-visible md:overflow-y-auto custom-scrollbar pl-0 md:pl-2 shrink-0 pb-12 md:pb-6">
           
           {/* BÖLGESEL ETKİ ANALİZİ (YENİ KARE TASARIM) */}
           <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-3 shadow-xl pointer-events-auto">
