@@ -7,11 +7,7 @@ import { format, subDays } from "date-fns";
 import {
   Search, Navigation, Activity, Sun, AlertTriangle, ShieldCheck, Info, Flame, Cpu
 } from "lucide-react";
-
-// Dynamically import ThreeGlobeComponent to disable SSR
 const ThreeGlobeComponent = dynamic(() => import("../components/ThreeGlobeComponent"), { ssr: false });
-
-// ================================================================
 
 export default function AppInterface() {
   const [mapCenter, setMapCenter] = useState<[number, number]>([39.9207, 32.8540]);
@@ -23,24 +19,15 @@ export default function AppInterface() {
   const [isLayerMenuOpen, setIsLayerMenuOpen] = useState(false);
   const [locationName, setLocationName] = useState<string>("Ankara, Türkiye");
   const [centerVersion, setCenterVersion] = useState(0);
-
-
-  // Modals Data Variables
   const [currentKp, setCurrentKp] = useState<number>(0);
   const [systemSafety, setSystemSafety] = useState<"Safe" | "Warning" | "Critical">("Safe");
-
-  // Takvim ve Zaman
   const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
   const [currentHour, setCurrentHour] = useState<number>(new Date().getUTCHours());
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
 
   const [kpCache, setKpCache] = useState<any[]>([]);
-
-  // SRS Ham Veri (tüm tarihler)
   const [allRegionsCache, setAllRegionsCache] = useState<any[]>([]);
-
-  // SRS Hesaplanan Veriler (seçilen tarihe göre)
   const [solarSummary, setSolarSummary] = useState<{
     totalArea: number;
     totalSpots: number;
@@ -58,44 +45,26 @@ export default function AppInterface() {
     totalDays: number;
     flareClass: string;
   } | null>(null);
-
-  // GSM Simulator States
   const [simBx, setSimBx] = useState<number>(0);
   const [simBy, setSimBy] = useState<number>(0);
   const [simBz, setSimBz] = useState<number>(0);
   const [simulatedKp, setSimulatedKp] = useState<number>(0);
   const [simHelicity, setSimHelicity] = useState<"CW" | "CCW">("CW");
-
-  // Heatmap Pixel Buffer
   const [heatmapData, setHeatmapData] = useState<Uint8Array | null>(null);
-
-  // GPU Pixel reader implementation: Guaranteed visual synchronization
   const localRiskIntensity = useMemo(() => {
     if (activeLayer === "none" || !heatmapData) return 0;
     
     const lat = mapCenter[0];
     const lng = mapCenter[1];
-
-    // Same mapping as ThreeGlobeComponent: CANVAS_H = 1024, CANVAS_W = 2048
     let y = Math.round(((90 - lat) / 180) * 1024);
     let x = Math.round(((lng + 180) / 360) * 2048);
-    
-    // Clamp to avoid array indexing errors
     y = Math.max(0, Math.min(1023, y));
     x = Math.max(0, Math.min(2047, x));
 
     return heatmapData[y * 2048 + x] || 0;
   }, [mapCenter, activeLayer, heatmapData]);
   const regionalRiskData = useMemo(() => {
-    if (activeLayer === "none") return null;
-
-    // Palette calibration (birebir ThreeGlobeComponent ile aynı eşikler):
-    // t < 0.05 (0-12)     -> \u015eeffaf (Normal)
-    // t < 0.25 (13-63)    -> Mavi/Cyan
-    // t < 0.45 (64-114)   -> Cyan/Ye\u015fil
-    // t < 0.65 (115-165)  -> Ye\u015fil/Sar\u0131
-    // t < 0.85 (166-216)  -> Sar\u0131/Turuncu
-    // t >= 0.85 (217-255) -> Turuncu/K\u0131rm\u0131z\u0131
+    if (activeLayer === "none") return null;
 
     let level = "Normal";
     let color = "text-white/50";
@@ -132,51 +101,68 @@ export default function AppInterface() {
     }
 
     let threats: string[] = [];
+    let actions: string[] = [];
+
     if (t >= 0.05) {
       if (activeLayer === "aurora") {
         threats.push("Bölgesel iyonosferik ısınma ve zayıf statik radyo parazitleri.");
+        actions.push("Radyo ve haberleşme operatörleri sinyal/gürültü oranındaki ufak düşüşlere karşı bilgilendirilmeli.");
+        
         if (t >= 0.25) {
           threats.push("Geceleri çıplak gözle görsel kutup ışıkları (Aurora) şöleni şansı.");
           threats.push("Yüksek Frekans (HF) radyo iletişim kesintileri.");
+          actions.push("Havacılık sektörü, kutup rotalarındaki zayıf HF iletişim kilitlenmelerine karşı UHF/VHF sistemlerini yedeklemeli.");
         }
         if (t >= 0.45) {
           threats.push("Alçak Dünya Yörüngesi (LEO) uydularında artan sürüklenme (drag).");
+          actions.push("Uydu operatörleri yörünge düzeltme (station-keeping) manevralarını hesaplamalı.");
         }
         if (t >= 0.85) {
           threats.push("Devasa HF kararması, amatör telsiz/iletişim altyapısı çöküşü.");
+          actions.push("Acil durum uydu internet (Starlink vb.) altyapılarına geçiş protokolü başlatılmalı.");
+          actions.push("Havacılıkta kutup rotaları derhal iptal edilerek, ekvatoral rotalara kaydırılmalı.");
         }
       } else if (activeLayer === "sep") {
         threats.push("Uydu telemetrilerinde ve sensör okumalarında hafif anormallikler.");
+        actions.push("Gözlem ve meteoroloji uydularındaki okuma anomalileri tolere edilmeli.");
         if (t >= 0.25) {
           threats.push("Havacılık okyanus rotalarında kısa dalga (PCA) sinyal yutulması.");
+          actions.push("Küresel Navigasyon (GNSS) verilerindeki sapmalara karşı uyarılarda bulunulmalı.");
         }
         if (t >= 0.45) {
           threats.push("Yolcu uçakları ve sivil havacılık için ölümcül radyasyon riski.");
           threats.push("GPS uydularında santimetre/metre bazlı devasa navigasyon şaşmaları.");
+          actions.push("Astronotlar harici görevleri (EVA) durdurmalı ve radyasyon panasına geçmeli.");
+          actions.push("Hassas otonom navigasyon sistemleri manuel kontrole devredilmeli.");
         }
         if (t >= 0.85) {
           threats.push("Araç ve uydu CPU'larında donanımsal mantık devresi (SEU) çöküşü.");
+          actions.push("Hayati uzay araçlarında gereksiz donanım devreden çıkarılıp, 'Safe Mode' (Güvenli Mod) aktif edilmeli.");
         }
       } else if (activeLayer === "gic") {
         threats.push("Yeraltı iletkenlerinde ufak zemin akımları (GIC) sızıntısı.");
+        actions.push("Şebeke operatörleri yüksek gerilim hatlarındaki voltaj dalgalanmalarını izlemeli.");
         if (t >= 0.25) {
           threats.push("Kıtasal enerji nakil hatlarında istenmeyen ekstra akım indüklenmesi.");
+          actions.push("Kompanzasyon sistemleri (SVC, STATCOM) reaktif gücü dengelemek üzere hazır beklemede olmalı.");
         }
         if (t >= 0.45) {
           threats.push("Şebeke transformatörlerinde çekirdek doyması, reaktif güç kaybı.");
+          actions.push("Kritik endüstriyel tesisler şebekeden izole edilerek dizel/UPS yedeklemelerine geçmeyi değerlendirmeli.");
+          actions.push("Aşırı yüklenen trafoların yükü bölgesel olarak paylaştırılmalı.");
         }
         if (t >= 0.85) {
           threats.push("Trafolarda izolasyon erimesi ve geniş çaplı kıtasal karartma (Blackout).");
+          actions.push("Karartma (Blackout) riski için şebekenin hassas bölgeleri kontrollü olarak offline duruma getirilmeli (Load Shedding).");
+          actions.push("Acil durum jeneratörleri, hastaneler ve iletişim noktaları tam bağımsız güce alınmalı.");
         }
       }
     }
 
-    return { level, color, bgColor, borderColor, threats, intensity: localRiskIntensity, tValue: t };
+    return { level, color, bgColor, borderColor, threats, actions, intensity: localRiskIntensity, tValue: t };
   }, [localRiskIntensity, activeLayer]);
 
   const [srsDate, setSrsDate] = useState<string>("Yükleniyor...");
-
-  // ===== SSRI HESAPLAMA FONKSİYONU (Tek kaynak, tutarlı) =====
   const calculateScoreForDate = (regions: any[], targetDate: string) => {
     const dateRegions = regions.filter((r: any) => r.observed_date === targetDate);
     if (dateRegions.length === 0) return null;
@@ -202,8 +188,6 @@ export default function AppInterface() {
         maxMagWeight = w;
         highestMagClass = mc;
       }
-
-      // SSRI = Σ ((Area_i / 50) + (Spots_i / 2)) × w_i
       threatScore += ((area / 50) + ((reg.number_spots || 0) / 2)) * w;
     });
 
@@ -215,31 +199,22 @@ export default function AppInterface() {
       regionCount: dateRegions.length,
     };
   };
-
-  // ===== 1) İLK YÜKLEME: Kp (canlı) + SRS tüm veriyi çek ve cache'le =====
   useEffect(() => {
     const fetchInitialData = async () => {
       setDataLoading(true);
       try {
-        // Kp Index (her zaman canlı)
         const kpRes = await axios.get("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json");
         const kpData = kpRes.data;
         if (kpData && kpData.length > 1) {
           setKpCache(kpData.slice(1));
         }
-
-        // SRS tüm veriyi çek
         const srsRes = await axios.get("https://services.swpc.noaa.gov/json/solar_regions.json");
         const allRegions: any[] = srsRes.data || [];
         setAllRegionsCache(allRegions);
-
-        // Mevcut tarihleri çıkar ve sırala
         const dateSet = new Set<string>();
         allRegions.forEach((r: any) => { if (r.observed_date) dateSet.add(r.observed_date); });
         const sortedDates = Array.from(dateSet).sort().reverse();
         setAvailableDates(sortedDates);
-
-        // En güncel tarihi seç
         if (sortedDates.length > 0) {
           setSelectedDate(sortedDates[0]);
         }
@@ -251,8 +226,6 @@ export default function AppInterface() {
     };
     fetchInitialData();
   }, []);
-
-  // ===== 2) SEÇİLEN TARİH DEĞİŞTİĞİNDE: Hesaplamaları yeniden yap =====
   useEffect(() => {
     if (allRegionsCache.length === 0 || !selectedDate) return;
 
@@ -265,8 +238,6 @@ export default function AppInterface() {
     }
 
     setSrsDate(selectedDate);
-
-    // Kp Index (Takvime Göre)
     let dayKp = 0;
     if (kpCache.length > 0) {
       const todayKps = kpCache.filter((row: any) => typeof row[0] === "string" && row[0].startsWith(selectedDate));
@@ -294,8 +265,6 @@ export default function AppInterface() {
       riskColor,
       regionCount: result.regionCount,
     });
-
-    // API'nin Sağladığı Tüm Geçmiş Üzerinden Evrim Analizi (HER ZAMAN GÜNCEL TARIHE GÖRE)
     const latestDate = availableDates[0] || selectedDate;
     const latestResult = calculateScoreForDate(allRegionsCache, latestDate);
 
@@ -304,7 +273,7 @@ export default function AppInterface() {
 
     let baseScore = latestResult?.threatScore ?? 0;
     if (totalDaysAvailable > 1) {
-      const oldestDateStr = pastDates[pastDates.length - 1]; // En eski tarih
+      const oldestDateStr = pastDates[pastDates.length - 1];
       baseScore = calculateScoreForDate(allRegionsCache, oldestDateStr)?.threatScore ?? baseScore;
     }
 
@@ -336,46 +305,29 @@ export default function AppInterface() {
 
     setCmePrediction({ probability: cmeProbability, trendStr, evolutionTrend, totalDays: totalDaysAvailable, flareClass });
   }, [selectedDate, allRegionsCache, availableDates, kpCache]);
-
-  // ===== 3) GSM SIMULATOR ENGINE =====
   useEffect(() => {
     if (!cmePrediction) return;
-
-    // 1. Base Kp Determination from Flare Class (Namlu Çapı = Olası Mermi Kütlesi)
     let baseKp = 1;
     if (cmePrediction.flareClass.includes("X")) baseKp = 4.5;
     else if (cmePrediction.flareClass.includes("M")) baseKp = 3;
     else baseKp = 1.5;
-
-    // 2. Bz Component Effect (Kalkan Delinmesi - En Yüksek Faktör)
     let bzEffect = 0;
     if (simBz > 0) {
-      // Pozitif Bz (Kuzeye Dönük) -> kalkanı delmez, dünyadan püskürtülür
-      bzEffect = -1; // Manyetosfer baskılar
+      bzEffect = -1;
     } else if (simBz < 0) {
-      // Negatif Bz (Güneye Dönük) -> Southward IMF, manyetik bağlanma başlar, kalkan yarılır. (Max 50'de +4.5 ekstra Kp)
       bzEffect = (Math.abs(simBz) / 50) * 4.5;
     }
 
     let totalSimKp = (baseKp + bzEffect);
-
-    // 3. Helicity Multiplier (Sarmal Dönüş Yönünün Şiddet Artırımı / Rezonansı)
     let helicityMultiplier = 1;
     if (simBz < 0 && simHelicity === "CW") helicityMultiplier = 1.15;
     else if (simBz > 0 && simHelicity === "CCW") helicityMultiplier = 0.85;
     totalSimKp *= helicityMultiplier;
-
-    // 4. By Component Effect (Alacakaranlık / Şafak sapması)
     const byEffect = (Math.abs(simBy) / 50) * (-0.3);
     totalSimKp += byEffect;
-
-    // Boundary Limits
     totalSimKp = Math.max(0, Math.min(9, totalSimKp));
     setSimulatedKp(Math.round(totalSimKp * 10) / 10);
   }, [simBx, simBy, simBz, simHelicity, cmePrediction]);
-
-
-  // ===== 4) AUTOCOMPLETE ENGINE =====
   useEffect(() => {
     if (searchQuery.trim().length <= 2) {
       setSuggestions([]);
@@ -403,8 +355,6 @@ export default function AppInterface() {
     setSuggestions([]);
     setCenterVersion(v => v + 1);
   };
-
-  // Handle Search (Enter/Submit)
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
@@ -415,7 +365,7 @@ export default function AppInterface() {
         const result = res.data[0];
         setMapCenter([parseFloat(result.lat), parseFloat(result.lon)]);
         setLocationName(result.display_name.split(',')[0]);
-        setCenterVersion(v => v + 1); // Force globe re-trigger
+        setCenterVersion(v => v + 1);
       } else {
         alert("Konum bulunamadı!");
       }
@@ -441,7 +391,7 @@ export default function AppInterface() {
   return (
     <div className="relative w-screen h-screen overflow-hidden font-sans antialiased text-white selection:bg-green-500/30">
 
-      {/* 3D GLOBE ENGINE LAYER */}
+      {}
       <div className="absolute inset-0 z-0">
         <ThreeGlobeComponent
           center={mapCenter}
@@ -459,13 +409,13 @@ export default function AppInterface() {
         />
       </div>
 
-      {/* Floating UI Elements (Apple VisionOS Style) */}
+      {}
       <div className="absolute inset-0 pointer-events-none z-10 flex flex-col md:flex-row justify-between p-4 md:p-8 gap-6 h-full">
 
-        {/* LEFT COLUMN: Search & Action Details */}
+        {}
         <div className="pointer-events-auto flex flex-col gap-6 w-full md:w-[380px] h-max max-h-full">
 
-          {/* Top Left: Search & Coordinate Panel */}
+          {}
           <div className="bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl flex flex-col gap-4 group hover:bg-black/40 transition-all duration-500">
             <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2">
               <Navigation className="w-3 h-3" /> Yörünge Hedefleme Kiti
@@ -486,7 +436,7 @@ export default function AppInterface() {
                 </button>
               </form>
 
-              {/* Autocomplete Dropdown */}
+              {}
               {suggestions.length > 0 && (
                 <div className="absolute top-full left-0 mt-2 w-full bg-black/90 backdrop-blur-3xl shadow-[0_10px_40px_rgba(0,0,0,0.8)] border border-white/10 rounded-2xl overflow-hidden flex flex-col max-h-[250px] overflow-y-auto custom-scrollbar">
                   {suggestions.map((s, idx) => (
@@ -525,7 +475,7 @@ export default function AppInterface() {
             </div>
           </div>
 
-          {/* Bölgesel Etki Analizi */}
+          {}
           <div className={`bg-black/30 backdrop-blur-2xl border ${regionalRiskData ? regionalRiskData.borderColor : 'border-white/10'} p-5 rounded-3xl shadow-2xl flex flex-col gap-3 transition-colors duration-500`}>
             <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center justify-between">
               <span className="flex items-center gap-2"><ShieldCheck className="w-3 h-3" /> Bölgesel Etki Analizi</span>
@@ -547,21 +497,44 @@ export default function AppInterface() {
                 <span className="text-[8px] text-white/30">(Hedef lokasyon, risk bandının dışında veya güvenli enlemde)</span>
               </p>
             ) : (
-              <div className="flex flex-col gap-2 mt-2">
-                <p className="text-[10px] text-white/50 uppercase tracking-widest mb-1">Olası Altyapı Etkileri:</p>
-                <ul className="flex flex-col gap-2">
-                  {regionalRiskData?.threats.map((t, i) => (
-                    <li key={i} className="flex gap-2 text-xs text-white/70 leading-relaxed font-light">
-                      <AlertTriangle className={`w-3 h-3 mt-0.5 shrink-0 ${regionalRiskData.color}`} />
-                      {t}
-                    </li>
-                  ))}
-                </ul>
+              <div className="flex flex-col gap-4 mt-2 max-h-[220px] overflow-y-auto custom-scrollbar pr-2 mr-[-4px]">
+                
+                {regionalRiskData?.threats && regionalRiskData.threats.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-[10px] text-red-400/80 uppercase font-bold tracking-widest flex items-center gap-1">
+                      <AlertTriangle className="w-3 h-3" /> Olası Altyapı Etkileri
+                    </p>
+                    <ul className="flex flex-col gap-2 bg-red-500/5 rounded-xl p-3 border border-red-500/10">
+                      {regionalRiskData.threats.map((t, i) => (
+                        <li key={`threat-${i}`} className="flex gap-2 text-xs text-white/70 leading-relaxed font-light">
+                          <span className="text-red-500/50 mt-0.5">•</span>
+                          {t}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {regionalRiskData?.actions && regionalRiskData.actions.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-[10px] text-[#0a84ff]/80 uppercase font-bold tracking-widest flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3" /> Önerilen Aksiyon Planı
+                    </p>
+                    <ul className="flex flex-col gap-2 bg-[#0a84ff]/5 rounded-xl p-3 border border-[#0a84ff]/10">
+                      {regionalRiskData.actions.map((a, i) => (
+                        <li key={`action-${i}`} className="flex gap-2 text-xs text-white/70 leading-relaxed font-light">
+                          <span className="text-[#0a84ff]/50 mt-0.5">▪</span>
+                          {a}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* GSM Space Weather Simulator */}
+          {}
           <div className="bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl flex flex-col gap-4 group hover:bg-black/40 transition-all duration-500 relative overflow-hidden">
             <div className="absolute top-0 left-0 w-32 h-32 bg-purple-600/10 blur-3xl rounded-full z-0 pointer-events-none" />
 
@@ -594,9 +567,9 @@ export default function AppInterface() {
             </div>
 
             <div className="relative z-10 flex flex-col gap-5 mt-2">
-              {/* Magnetic Vector Sliders */}
+              {}
               <div className="flex flex-col gap-4">
-                {/* Bx */}
+                {}
                 <div className="flex flex-col gap-2">
                   <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
                     <span>B<sub className="-ml-0.5">x</sub></span> <span>{simBx} nT</span>
@@ -604,7 +577,7 @@ export default function AppInterface() {
                   <input type="range" min="-30" max="30" step="1" value={simBx} onChange={(e) => setSimBx(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
                 </div>
 
-                {/* By */}
+                {}
                 <div className="flex flex-col gap-2">
                   <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
                     <span>B<sub className="-ml-0.5">y</sub></span> <span>{simBy} nT</span>
@@ -612,7 +585,7 @@ export default function AppInterface() {
                   <input type="range" min="-30" max="30" step="1" value={simBy} onChange={(e) => setSimBy(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
                 </div>
 
-                {/* Bz (Critical) */}
+                {}
                 <div className="flex flex-col gap-2 mt-2">
                   <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
                     <span>B<sub className="text-[8px] -ml-1">z</sub></span>
@@ -622,7 +595,7 @@ export default function AppInterface() {
                 </div>
               </div>
 
-              {/* Helicity Toggle (CW / CCW) */}
+              {}
               <div className="flex flex-col gap-2 mt-2">
                 <span className="text-[9px] font-bold text-white/50 uppercase tracking-widest">CME Sarmal Yönü (Helicity)</span>
                 <div className="flex gap-2">
@@ -650,7 +623,7 @@ export default function AppInterface() {
             </div>
           </div>
 
-          {/* Heatmap Layer Selector */}
+          {}
           <div className="relative w-full">
             <button
               onClick={() => setIsLayerMenuOpen(!isLayerMenuOpen)}
@@ -671,7 +644,7 @@ export default function AppInterface() {
               </div>
             </button>
 
-            {/* Dropdown Options */}
+            {}
             {isLayerMenuOpen && (
               <div className="absolute bottom-full left-0 w-full mb-2 bg-black/95 backdrop-blur-3xl border border-white/10 rounded-2xl overflow-hidden shadow-[0_-10px_40px_rgba(0,0,0,0.5)] z-50 flex flex-col">
                 <button onClick={() => { setActiveLayer("none"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all ${activeLayer === "none" ? "bg-white/10 text-white" : "text-white/50 hover:bg-white/5 hover:text-white"}`}>
@@ -695,10 +668,10 @@ export default function AppInterface() {
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Takvim + Güneş Verileri */}
+        {}
         <div className="pointer-events-auto flex flex-col gap-4 w-full md:w-[380px] max-h-full overflow-y-auto custom-scrollbar">
 
-          {/* OTONOM CME TAHMİN BİRİMİ (TAKVİMDEN BAĞIMSIZ) */}
+          {}
           <div className="flex-shrink-0 bg-black/40 backdrop-blur-3xl border border-[#0a84ff]/30 p-5 rounded-3xl shadow-[0_0_20px_rgba(10,132,255,0.15)] relative overflow-hidden group">
             <div className="absolute top-[-30px] right-[-30px] w-[100px] h-[100px] bg-[#0a84ff]/20 blur-3xl rounded-full z-0 pointer-events-none" />
             <h2 className="text-[#0a84ff]/80 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 relative z-10 mb-2">
@@ -721,7 +694,7 @@ export default function AppInterface() {
             </div>
           </div>
 
-          {/* Tarih Seçici (Takvim) */}
+          {}
           <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
             <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 mb-4 border-b border-white/10 pb-3">
               <Activity className="w-3 h-3 text-purple-400" /> Tarih Seçici — NOAA SRS Arşivi
@@ -740,7 +713,7 @@ export default function AppInterface() {
             </span>
           </div>
 
-          {/* Saat Seçici (Gün / Gece Dinamik Terminatör) */}
+          {}
           <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
             <h2 className="text-[#0a84ff]/80 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 mb-4 border-b border-white/10 pb-3">
               <Sun className="w-3 h-3 text-[#0a84ff]" /> Küresel Zaman Sensörü (UTC)
@@ -768,7 +741,7 @@ export default function AppInterface() {
             </div>
           </div>
 
-          {/* Güneş Sensörleri Widget */}
+          {}
           <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
             <div className="absolute top-[-50px] right-[-50px] w-[150px] h-[150px] bg-orange-600/20 blur-3xl rounded-full z-0 pointer-events-none" />
 
@@ -778,7 +751,7 @@ export default function AppInterface() {
 
             <div className="relative z-10 flex flex-col gap-6">
 
-              {/* Leke Sayısı + Alan */}
+              {}
               <div className="bg-white/5 rounded-2xl p-4 border border-white/5">
                 <span className="text-white/40 text-[10px] uppercase font-bold block mb-1">
                   Güneş Leke Durumu (NN Toplamı)
@@ -797,7 +770,7 @@ export default function AppInterface() {
                 </div>
               </div>
 
-              {/* SSRI */}
+              {}
               <div className="flex flex-col gap-1">
                 <span className="text-white/40 text-[10px] uppercase font-bold block">Sentetik Risk İndeksi (SSRI)</span>
                 <div className="flex items-end gap-2">
@@ -811,7 +784,7 @@ export default function AppInterface() {
 
               <div className="h-[1px] w-full bg-gradient-to-r from-white/20 to-transparent" />
 
-              {/* KP İNDEKS SENSÖRÜ */}
+              {}
               <div className="flex flex-col gap-1">
                 <span className="text-white/40 text-[10px] uppercase font-bold block">Jeomanyetik Aktivite (Kp)</span>
                 <div className="flex items-end gap-2">
