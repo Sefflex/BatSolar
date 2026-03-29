@@ -474,13 +474,55 @@ export default function GlobeComponent({
        const existingLight = scene.getObjectByName(lightName);
        if (existingLight) {
           existingLight.position.copy(sunPos);
-       } else {
+      } else {
           const dl = new THREE.DirectionalLight(0xffffff, 2.5);
           dl.name = lightName;
           dl.position.copy(sunPos);
           scene.add(dl);
        }
     }
+
+    if (!scene.getObjectByName("EarthAxis")) {
+      const axisHeight = 260; 
+      const axisRadius = 0.65; // increased thickness slightly
+      
+      const axisGroup = new THREE.Group();
+      axisGroup.name = "EarthAxis";
+      
+      const halfGeo = new THREE.CylinderGeometry(axisRadius, axisRadius, axisHeight / 2, 16);
+      
+      const northMat = new THREE.MeshBasicMaterial({ 
+        color: 0xff3333, 
+        transparent: true, 
+        opacity: 0.8,
+        blending: THREE.AdditiveBlending 
+      });
+      const southMat = new THREE.MeshBasicMaterial({ 
+        color: 0x3388ff, 
+        transparent: true, 
+        opacity: 0.8,
+        blending: THREE.AdditiveBlending 
+      });
+      
+      const northMesh = new THREE.Mesh(halfGeo, northMat);
+      northMesh.position.set(0, axisHeight / 4, 0);
+      
+      const southMesh = new THREE.Mesh(halfGeo, southMat);
+      southMesh.position.set(0, -axisHeight / 4, 0);
+      
+      axisGroup.add(northMesh);
+      axisGroup.add(southMesh);
+
+      // Rotate axis to point to Magnetic Pole (Lat: 80, Lng: -72)
+      // We use getCoords to respect the globe's internal rotation
+      const globe = globeRef.current as any;
+      const npPos = globe.getCoords(80, -72);
+      const magVec = new THREE.Vector3(npPos.x, npPos.y, npPos.z).normalize();
+      axisGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), magVec);
+
+      scene.add(axisGroup);
+    }
+
   }, [currentHour]);
   useEffect(() => {
     if (!globeRef.current) return;
