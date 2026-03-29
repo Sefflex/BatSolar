@@ -1,42 +1,57 @@
-# BatTech (Helios) Uzay Havası Erken Uyarı Ağı
+# HELIOS: Uzay Havası Erken Uyarı ve Analiz Ağı
 
-Bu proje, uzay hava durumunu (Güneş patlamaları, jeomanyetik fırtınalar vb.) anlık olarak analiz eden ve fütüristik bir Apple VisionOS "Glassmorphism" tasarımıyla sunan profesyonel bir web tabanlı izleme ekranıdır.
+**HELIOS**, Güneş patlamaları, jeomanyetik fırtınalar ve radyasyon olaylarını gerçek zamanlı olarak Dünya haritası üzerinde modelleyen profesyonel, web tabanlı bir "Uzay Hava Durumu (Space Weather)" izleme ve analiz ekranıdır.
 
-## 1. Mimari ve Veri Kaynakları
+Fütüristik bir **Cyberpunk HUD (Head-Up Display)** konseptiyle tasarlanan sistem; tamamen bilimsel NASA ve NOAA verilerini temel alarak çalışır. Olası felaket senaryolarını, kurgusal ama gerçeğe yakın bir **Sentetik Risk İndeksi (SSRI)** algoritması ve entegre GPU tabanlı WebGL Isı Haritaları (Heatmap) aracılığıyla görselleştirir.
 
-Sistem, tahmin algoritmaları ve veri sunumu için tamamen **NOAA SWPC** (Uzay Hava Tahmin Merkezi) ve kısmi olarak **NASA DONKI** (arşiv) verilerini kullanır. Eski sistemlerde kullanılan yapay varsayımsal algoritmalar tamamen devreden çıkarılmış, yerine "Güneş Leke Dinamiği"ne (Solar Region Summary) bağlı astrofiziksel risk analizi getirilmiştir. **NASA DONKI Flare (FLR) verisi projeden tamamen çıkarılmıştır.**
+---
 
-### A Ünitesi: Gezegensel Durum (Sadece Ekstra Bilgi)
-- **Veri Kaynağı:** NOAA Planetary K-index (`noaa-planetary-k-index.json`)
-- **Kullanım Yeri:** Sadece sağ üstteki "Global Kesinti Riski" paneli.
-- **Nasıl Çalışır:** Dünyanın anlık manyetik bozulma endeksini (Kp) gösterir. Kp >= 7 ise Kritik, >= 5 ise Uyarı olarak arayüze yansır. Bu veri algoritmalarda veya şok dalgası tahminlerinde **kullanılmaz**, sadece anlık "Dünya ne durumda?" sorusuna cevap verir.
+## 🚀 Öne Çıkan Özellikler
 
-### B Ünitesi: Güneş Leke Analizi ve Patlama Riski Algoritması (Ana Tahmin Motoru)
-- **Veri Kaynağı:** NOAA Solar Region Summary (`services.swpc.noaa.gov/json/solar_regions.json`)
-- **Kullanım Yeri:** "Güneş Lekesi Analizi (Aktif Alan)" ve "Muhtemel Şok Dalgası Beklentisi (Patlama Riski)" panelleri.
-- **Nasıl Çalışır:** Sistem, Güneş üzerindeki devasa manyetik bölgelerin (lekelerin) günlük özetini çeker. Tahminler geçmiş verilerin ortalamasından değil, doğrudan Güneş'in **bugünkü** fiziksel durumundan hesaplanır:
-  1. **Alan (Area):** Tüm aktif lekelerin Güneş üzerindeki toplam genişliği toplanır.
-  2. **Leke Sayısı (Number of Spots):** Aktif olan siyah nokta/leke sayıları toplanır.
-  3. **Manyetik Karmaşıklık (Mag Class):** En kritik veridir. Sisteme her manyetik sınıf için bir ağırlık tanımlanmıştır:
-     - `Alpha` (A): Temel, tehlikesiz (Ağırlık: 1)
-     - `Beta` (B): Çift kutuplu, uyarı seviyesi (Ağırlık: 2)
-     - `Beta-Gamma` (BG): Karışık çift kutup, tehlikeli (Ağırlık: 5)
-     - `Beta-Gamma-Delta` (BGD): En yüksek riskli manyetik makaslama (Ağırlık: 10)
-  4. **Sentetik Güneş Riski İndeksi (SSRI):** Genişlik, Leke Sayısı ve Manyetik Sınıf ağırlıkları formülize edilerek (örneğin: `(Toplam Alan / 50 + Toplam Leke / 2) * Maksimum Manyetik Ağırlık`) sisteme özgü bir "Patlama Tehdidi Skoru" üretilir. Bu skor üzerinden güncel tehlike sınıfı (Kritik, Yüksek, Düşük) belirlenir.
+### 1. 3D İnteraktif Dünya ve Manyetik Kutuplar
+- **WebGL Motoru:** `react-globe.gl` ve Three.js altyapısıyla desteklenen pürüzsüz 3D dünya deneyimi.
+- **Manyetik Eksen Simülasyonu:** Dünyanın coğrafi ekseninden bağımsız, güncel manyetik kuzey (Kırmızı) ve güney (Mavi) kutuplarını gösteren dinamik çekirdek çubukları.
 
-### C Ünitesi: Zaman Makinesi (Geçmiş Uzay Olayları Arşivi)
-- **Veri Kaynağı:** NASA DONKI (CME, GST, SEP kayıtları).
-- **Kullanım Yeri:** Sağ alt paneldeki takvim (takvim widget'ı).
-- **Nasıl Çalışır:** Tıklanan günde Güneş'in Dünya'ya fırlattığı materyaller listelenir.
-  - **CME:** Koronal Kütle Atımı (Güneş patlaması sonrası fırlayan bulutlar ve hızı).
-  - **GST:** O gün yaşanan jeomanyetik fırtınalar.
-  - **SEP:** Parçacık fırtınaları.
-  - *(Not: Donki Flare verisi bu bölümden de tamamen kaldırılmıştır).*
+### 2. Canlı Risk Katmanları (KDE Heatmap)
+GPU üzerinden anlık hesaplanan *Kernel Density Estimation* (Çekirdek Yoğunluk Kestirimi) algoritması ile 3 farklı etkileşim haritası oluşturulur:
+- **Aurora Ovali:** Kutuplarda yoğunlaşan iyonosferik etkileşim bölgesi.
+- **SEP Radyasyonu:** Ekvatoral bölgelere kadar inebilen Solar Energetik Parçacık fırtınaları.
+- **GIC (Elektrik Akımı):** Yeraltı maden zenginliği ve tektonik hatlara göre indüklenen jeomanyetik akımlar.
 
-### D Ünitesi: 3D Dünya Küresi ve Şehir Arama
-- **Veri Kaynağı:** Nominatim OpenStreetMap API'si (`accept-language=tr`).
-- **Nasıl Çalışır:** Sol tarafta bulunan 3 boyutlu küre (`react-globe.gl`), fütüristik bir radar ekranı estetigine sahiptir. Arama çubuğuna yazılan şehir, Nominatim'den Türkçe nokta atışı enlem-boylam değerine çevrilir ve 3D kamera o koordinatlara odaklanarak (FlyTo) kullanıcıya gösterir.
+### 3. Akıllı Bölgesel Analiz & Kalkan Protokolü
+- Harita üzerinden seçilen veya "Gece/Gündüz" çizgisine göre aranan bölgenin yörünge koordinatları (Enlem/Boylam) tespit edilir.
+- Seçilen bölgenin o anki "Isı Haritası" yoğunluğuna göre **"Bölgesel Etki Analizi"** yapılır.
+- Tehlike durumunda **Acil Durum & Altyapı Koruma Planı (Önlem & Aksiyon Modalı)** devreye girerek, o bölgedeki havacılık, şebeke ve uydu haberleşmesi için spesifik savunma protokolleri önerir.
 
-## 2. Geliştirici Notları ve Çalıştırma
-- Proje kök dizininde `npm run dev` ile çalıştırılır (`localhost:3000`).
-- Uygulama, Next.js / React mimarisi ve Tailwind CSS ile tamamen "responsive" ve mobil uyumludur. Sağ panel flex yapılandırması sayesinde dar taşınabilir ekranlarda pürüzsüz kaydırma sağlar.
+### 4. Manyetik Simülatör (GSM)
+- Gezegenlerarası Manyetik Alanın (IMF) yönelimlerini simüle etme imkanı sunar.
+- **Bx, By, Bz** faktörleri ve **Sarmal Yönü (Helicity)** manipüle edilerek, şok dalgasının Dünya manyetosferiyle nasıl çarpışacağı test edilebilir. 
+- Bu veriler, sanal bir `Tahmini Kp İndeksi` ve `Bağlantılı Fırtına Şiddeti (G1 - G5)` değeri üretir.
+
+### 5. Sentetik Uzay Riski İndeksi (SSRI)
+- Veriler **NOAA SWPC** ve **NASA DONKI** API'leri üzerinden canlı (ve geçmişe dönük anlık) olarak çekilir.
+- Güneş'in o günkü toplam leke sayısı, yayılım alanı ve en kritik **Manyetik Sınıfı** (Alpha, Beta, Beta-Gamma-Delta vb.) baz alınarak özgün bir Tehdit Skoru oluşturulur.
+- Geçmiş günlerle yapılan "trend analizi" sonucunda, Koronal Kütle Atımı (CME) olasılığı hesaplanır.
+
+---
+
+## 💻 Mimari ve Tasarım Dil
+
+Sistem, bir gözlem evindeki ana izleme ekranı hissini verebilmesi için tasarlandı:
+- **Mobil Uyumluluk:** Responsive Tailwind CSS mimarisi sayesinde dev bilgisayar monitörlerinde yatay asılı "Glassmorphism" paneller halinde dururken; cep telefonlarında dikey formda mükemmel bir şekilde dizilir. Mobilde, Dünya'yı serbestçe çevirebilmeniz için paneller arası özel şeffaf interaktif dokunmatik alanlar bırakılmıştır.
+- **Teknoloji Yığını:** Next.js (React), TailwindCSS, Three.js, Date-fns, Axios, ve Lucide Icons.
+
+## ⚙️ Kurulum ve Çalıştırma
+
+Proje standart bir Next.js uygulamasıdır:
+
+```bash
+# Bağımlılıkları yükle
+npm install
+
+# Geliştirici sunucusunu başlat
+npm run dev
+```
+Uygulama yayına girdikten sonra tarayıcınızda `http://localhost:3000` adresinden HUD paneline giriş yapabilirsiniz.
+
+> **Uyarı:** Bu yazılım, tamamen görselleştirme, simülasyon ve uzay hava durumu eğitim/test amaçlıdır. Canlı NOAA/NASA API'lerini kullanmasına rağmen SSRI ve Bölgesel Analiz algoritmaları kurgusaldır, gerçek acil durum uyarı sistemleri yerine kullanılamaz.
