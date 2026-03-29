@@ -22,6 +22,7 @@ interface GlobeComponentProps {
   locationName?: string;
   centerVersion?: number;
   onGlobeClick?: (lat: number, lng: number) => void;
+  onHeatmapGenerated?: (intensityData: Uint8Array) => void;
 }
 
 // ============================================================================
@@ -97,12 +98,12 @@ function createHeatmapPalette(): Uint8ClampedArray {
 }
 
 // Heatmap generation is computationally handled directly via pixel loop models.
-// Paint the actual heatmap onto a canvas and return it
+// Paint the actual heatmap onto a canvas and return it along with raw intensities
 function renderHeatmapCanvas(
   layer: "aurora" | "sep" | "gic",
   kp: number,
   currentHour: number = 12
-): HTMLCanvasElement {
+): { canvas: HTMLCanvasElement; intensityData: Uint8Array } {
   const canvas = document.createElement("canvas");
   canvas.width = CANVAS_W;
   canvas.height = CANVAS_H;
@@ -393,22 +394,33 @@ function renderHeatmapCanvas(
 
   // Step 2: Read back pixels and remap grayscale -> heatmap color palette
   const palette = createHeatmapPalette();
-  const imageData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
-  const pixels = imageData.data;
+  const finalImageData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+  const finalPixels = finalImageData.data;
+  
+  // We extract a 1D mapping of just the intensity (0-255) for the parent UI to read in O(1)
+  const intensityData = new Uint8Array(CANVAS_W * CANVAS_H);
 
-  for (let i = 0; i < pixels.length; i += 4) {
-    // The red channel holds the accumulated intensity (since we painted white)
-    const intensity = pixels[i]; // 0-255
+  for (let i = 0; i < finalPixels.length; i += 4) {
+    // The red channel holds the accumulated intensity (since we painted white/red)
+    const intensity = finalPixels[i]; // 0-255
+    intensityData[i / 4] = intensity;
+    
+    // Skip completely transparent mathematical voids to save ops
+    if (intensity === 0) {
+      finalPixels[i + 3] = 0;
+      continue;
+    }
+    
     const paletteIdx = intensity * 4;
 
-    pixels[i + 0] = palette[paletteIdx + 0]; // R
-    pixels[i + 1] = palette[paletteIdx + 1]; // G
-    pixels[i + 2] = palette[paletteIdx + 2]; // B
-    pixels[i + 3] = palette[paletteIdx + 3]; // A
+    finalPixels[i + 0] = palette[paletteIdx + 0]; // R
+    finalPixels[i + 1] = palette[paletteIdx + 1]; // G
+    finalPixels[i + 2] = palette[paletteIdx + 2]; // B
+    finalPixels[i + 3] = palette[paletteIdx + 3]; // A
   }
 
-  ctx.putImageData(imageData, 0, 0);
-  return canvas;
+  ctx.putImageData(finalImageData, 0, 0);
+  return { canvas, intensityData };
 }
 
 export default function GlobeComponent({
@@ -425,6 +437,7 @@ export default function GlobeComponent({
   locationName,
   centerVersion,
   onGlobeClick,
+  onHeatmapGenerated,
 }: GlobeComponentProps) {
   const globeRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -546,12 +559,20 @@ export default function GlobeComponent({
       heatmapMeshRef.current = null;
     }
 
-    if (activeLayer === "none") return;
+    if (activeLayer === "none") {
+      if (onHeatmapGenerated) onHeatmapGenerated(new Uint8Array(CANVAS_W * CANVAS_H));
+      return;
+    }
 
-    // Generate the heatmap canvas texture
-    const heatmapCanvas = renderHeatmapCanvas(activeLayer, simulatedKp, currentHour);
+    // Generate the heatmap canvas texture and the raw pixel intensities
+    const { canvas: heatmapCanvas, intensityData } = renderHeatmapCanvas(activeLayer, simulatedKp, currentHour);
     const texture = new THREE.CanvasTexture(heatmapCanvas);
     texture.needsUpdate = true;
+    
+    // Dispatch identical dataset up to the parent to perfectly sync numbers & text to screen graphics
+    if (onHeatmapGenerated) {
+       onHeatmapGenerated(intensityData);
+    }
 
     // Create a sphere clearly above the globe surface to avoid z-fighting with graticules
     // Globe radius = 100, graticules sit right on it. R=102 gives clean separation.
@@ -566,6 +587,7 @@ export default function GlobeComponent({
     });
 
     const mesh = new THREE.Mesh(geometry, material);
+    mesh.rotation.y = -Math.PI / 2;
     scene.add(mesh);
     heatmapMeshRef.current = mesh;
 
