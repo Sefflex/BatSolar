@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import axios from "axios";
 import { format, subDays } from "date-fns";
@@ -10,6 +10,190 @@ import {
 
 // Dynamically import ThreeGlobeComponent to disable SSR
 const ThreeGlobeComponent = dynamic(() => import("../components/ThreeGlobeComponent"), { ssr: false });
+
+// ================================================================
+// AURORA LOCAL RISK: Exact mirror of ThreeGlobeComponent Aurora Ring Model
+// ================================================================
+function calculateAuroraRisk(lat: number, lng: number, kp: number, currentHour: number): number {
+  const nPoleLat = 80, nPoleLng = -72;
+  const sPoleLat = -80, sPoleLng = 108;
+  const rad = Math.PI / 180;
+  const isNorth = lat > 0;
+
+  // Skip equatorial latitudes (same as GPU renderer)
+  if (Math.abs(lat) < 40) return 0;
+
+  const pLat = isNorth ? nPoleLat : sPoleLat;
+  const pLng = isNorth ? nPoleLng : sPoleLng;
+  const pLatRad = (isNorth ? nPoleLat : sPoleLat) * rad;
+  const latRad = lat * rad;
+  const cosLatRad = Math.cos(latRad);
+  const cosPLatRad = Math.cos(pLatRad);
+
+  // Haversine angular distance to magnetic pole
+  const dLat = (pLat - lat) * rad;
+  const dLng = (pLng - lng) * rad;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    cosLatRad * cosPLatRad *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const angularDist = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) / rad;
+
+  if (angularDist > 45) return 0;
+
+  // Day/Night asymmetry
+  const solarLng = 180 - (currentHour * 15);
+  const nightLng = (solarLng + 180) % 360;
+  let distToNight = Math.abs(lng - nightLng);
+  if (distToNight > 180) distToNight = 360 - distToNight;
+  const nightFactor = 1 - (distToNight / 180);
+
+  // Kp-based structural parameters
+  const baseRadius = 14 + kp * 1.5;
+  const baseThickness = 4.0 + kp * 0.5;
+  const ringRadius = baseRadius + nightFactor * 5.0;
+  const ringThickness = baseThickness + nightFactor * 2.5;
+  const intensityMultiplier = 0.35 + nightFactor * 0.65;
+
+  // Procedural noise
+  const noise = Math.sin(lng * 6 * rad) * 1.2 +
+    Math.cos((lng * 12 + lat * 8) * rad) * 0.6;
+
+  // Gaussian ring intensity
+  const effectiveDist = angularDist + noise;
+  const distFromRing = Math.abs(effectiveDist - ringRadius);
+  const intensity = Math.exp(-(distFromRing * distFromRing) / (ringThickness * ringThickness)) * 255 * intensityMultiplier;
+
+  return intensity;
+}
+
+// ================================================================
+// SEP LOCAL RISK: Exact mirror of ThreeGlobeComponent PCA Cap + SAA Model
+// ================================================================
+function calculateSepRisk(lat: number, lng: number, kp: number, currentHour: number): number {
+  const nPoleLat = 80, nPoleLng = -72;
+  const sPoleLat = -80, sPoleLng = 108;
+  const rad = Math.PI / 180;
+  const isNorth = lat > 0;
+
+  const pLat = isNorth ? nPoleLat : sPoleLat;
+  const pLng = isNorth ? nPoleLng : sPoleLng;
+  const pLatRad = (isNorth ? nPoleLat : sPoleLat) * rad;
+  const latRad = lat * rad;
+  const cosLatRad = Math.cos(latRad);
+  const cosPLatRad = Math.cos(pLatRad);
+
+  // Haversine angular distance to magnetic pole
+  const dLat = (pLat - lat) * rad;
+  const dLng = (pLng - lng) * rad;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    cosLatRad * cosPLatRad *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const angularDist = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) / rad;
+
+  // Day/Night asymmetry
+  const solarLng = 180 - (currentHour * 15);
+  const nightLng = (solarLng + 180) % 360;
+  let distToNight = Math.abs(lng - nightLng);
+  if (distToNight > 180) distToNight = 360 - distToNight;
+  const nightFactor = 1 - (distToNight / 180);
+
+  // PCA Cap
+  const capRadius = 10 + kp * 2.0;
+  const localCapRadius = capRadius + nightFactor * 4.0;
+
+  let intensity = 0;
+  if (angularDist <= localCapRadius + 15) {
+    const noise = Math.sin((lng * 2 + lat * 3) * rad) * 0.5;
+    const effectiveDist = Math.max(0, angularDist + noise);
+    const coreRadius = localCapRadius * 0.4;
+
+    if (effectiveDist <= coreRadius) {
+      intensity = 255;
+    } else {
+      const edgeDist = effectiveDist - coreRadius;
+      const falloffRange = localCapRadius - coreRadius;
+      intensity = Math.exp(-(edgeDist * edgeDist) / (falloffRange * falloffRange * 0.45)) * 255;
+    }
+  }
+
+  // South Atlantic Anomaly (SAA)
+  const saaLat = -25, saaLng2 = -45;
+  const dSaaLat = (saaLat - lat) * rad;
+  const dSaaLng = (saaLng2 - lng) * rad;
+  const aSaa = Math.sin(dSaaLat / 2) * Math.sin(dSaaLat / 2) +
+    Math.cos(saaLat * rad) * cosLatRad * Math.sin(dSaaLng / 2) * Math.sin(dSaaLng / 2);
+  const saaDist = 2 * Math.atan2(Math.sqrt(aSaa), Math.sqrt(1 - aSaa)) / rad;
+
+  const saaRadius = 15 + kp * 0.8;
+  let saaIntensity = 0;
+  if (saaDist < saaRadius * 1.5) {
+    saaIntensity = Math.exp(-(saaDist * saaDist) / (saaRadius * saaRadius * 0.35)) * 180 * (0.4 + kp / 15);
+  }
+
+  return Math.max(intensity, saaIntensity);
+}
+
+// ================================================================
+// GIC LOCAL RISK: Exact mirror of ThreeGlobeComponent Macro GIC Corridor Model
+// ================================================================
+function calculateGicRisk(lat: number, lng: number, kp: number, currentHour: number): number {
+  const nPoleLat = 80, nPoleLng = -72;
+  const sPoleLat = -80, sPoleLng = 108;
+  const rad = Math.PI / 180;
+  const isNorth = lat > 0;
+
+  if (Math.abs(lat) < 20) return 0;
+
+  const pLat = isNorth ? nPoleLat : sPoleLat;
+  const pLng = isNorth ? nPoleLng : sPoleLng;
+  const pLatRad = (isNorth ? nPoleLat : sPoleLat) * rad;
+  const latRad = lat * rad;
+  const cosLatRad = Math.cos(latRad);
+  const cosPLatRad = Math.cos(pLatRad);
+
+  // Haversine angular distance to magnetic pole
+  const dLat = (pLat - lat) * rad;
+  const dLng = (pLng - lng) * rad;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    cosLatRad * cosPLatRad *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const angularDist = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) / rad;
+
+  // Kp-based corridor parameters
+  const riskCenterRadius = 15 + kp * 2.5;
+  const riskThickness = 8.0 + kp * 1.5;
+
+  if (angularDist < 5 || angularDist > riskCenterRadius + riskThickness * 2.5) return 0;
+
+  // Day/Night asymmetry
+  const solarLng = 180 - (currentHour * 15);
+  const nightLng = (solarLng + 180) % 360;
+  let distToNight = Math.abs(lng - nightLng);
+  if (distToNight > 180) distToNight = 360 - distToNight;
+  const nightFactor = 1 - (distToNight / 180);
+
+  const localCenter = riskCenterRadius + nightFactor * 6.0;
+  const localThickness = riskThickness + nightFactor * 4.0;
+
+  // Crackle noise
+  const crackle = Math.sin((lng * 12 + lat * 10) * rad) * 1.8 + Math.cos((lng * 8 - lat * 5) * rad);
+
+  const effectiveDist = angularDist + crackle;
+  const distFromCenter = Math.abs(effectiveDist - localCenter);
+
+  let intensity = Math.exp(-(distFromCenter * distFromCenter) / (localThickness * localThickness * 0.45)) * 255;
+  intensity *= Math.min(1.0, (0.4 + kp / 12) * (0.6 + nightFactor * 0.6));
+
+  return intensity;
+}
+
+// Dispatcher
+function calculateLocalRisk(lat: number, lng: number, layer: string, kp: number, currentHour: number): number {
+  if (layer === "aurora") return calculateAuroraRisk(lat, lng, kp, currentHour);
+  if (layer === "sep") return calculateSepRisk(lat, lng, kp, currentHour);
+  if (layer === "gic") return calculateGicRisk(lat, lng, kp, currentHour);
+  return 0;
+}
 
 export default function AppInterface() {
   const [mapCenter, setMapCenter] = useState<[number, number]>([39.9207, 32.8540]);
@@ -21,6 +205,7 @@ export default function AppInterface() {
   const [isLayerMenuOpen, setIsLayerMenuOpen] = useState(false);
   const [locationName, setLocationName] = useState<string>("Ankara, Türkiye");
   const [centerVersion, setCenterVersion] = useState(0);
+
 
   // Modals Data Variables
   const [currentKp, setCurrentKp] = useState<number>(0);
@@ -61,6 +246,86 @@ export default function AppInterface() {
   const [simBy, setSimBy] = useState<number>(0);
   const [simBz, setSimBz] = useState<number>(0);
   const [simulatedKp, setSimulatedKp] = useState<number>(0);
+  const [simHelicity, setSimHelicity] = useState<"CW" | "CCW">("CW");
+
+  // Regional Risk Engine
+  const localRiskIntensity = useMemo(
+    () => calculateLocalRisk(mapCenter[0], mapCenter[1], activeLayer, currentKp > simulatedKp ? currentKp : simulatedKp, currentHour),
+    [mapCenter, activeLayer, currentKp, simulatedKp, currentHour]
+  );
+  
+  const regionalRiskData = useMemo(() => {
+     if (activeLayer === "none") return null;
+     
+     let level = "Normal";
+     let color = "text-green-400";
+     let bgColor = "bg-green-500/10";
+     let borderColor = "border-green-500/20";
+     
+     if (localRiskIntensity > 120) {
+        level = "Kritik Derece";
+        color = "text-red-500";
+        bgColor = "bg-red-500/10";
+        borderColor = "border-red-500/30";
+     } else if (localRiskIntensity > 50) {
+        level = "Yüksek Risk";
+        color = "text-orange-500";
+        bgColor = "bg-orange-500/10";
+        borderColor = "border-orange-500/30";
+     } else if (localRiskIntensity > 15) {
+        level = "Orta Şiddet";
+        color = "text-yellow-400";
+        bgColor = "bg-yellow-500/10";
+        borderColor = "border-yellow-500/30";
+     } else if (localRiskIntensity > 2) {
+        level = "Etki Sınırı";
+        color = "text-cyan-400";
+        bgColor = "bg-cyan-500/10";
+        borderColor = "border-cyan-500/30";
+     }
+
+     let threats: string[] = [];
+     if (localRiskIntensity > 2) {
+       if (activeLayer === "aurora") {
+         threats.push("Bölgesel iyonosferik ısınma ve zayıf statik radyo parazitleri.");
+         if (localRiskIntensity > 15) {
+           threats.push("Geceleri çıplak gözle görsel kutup ışıkları (Aurora) şöleni şansı.");
+           threats.push("Yüksek Frekans (HF) radyo iletişim kesintileri.");
+         }
+         if (localRiskIntensity > 50) {
+           threats.push("Alçak Dünya Yörüngesi (LEO) uydularında artan sürüklenme (drag).");
+         }
+         if (localRiskIntensity > 120) {
+            threats.push("Devasa HF kararması, amatör telsiz/iletişim altyapısı çöküşü.");
+         }
+       } else if (activeLayer === "sep") {
+         threats.push("Uydu telemetrilerinde ve sensör okumalarında hafif anormallikler.");
+         if (localRiskIntensity > 15) {
+           threats.push("Havacılık okyanus rotalarında kısa dalga (PCA) sinyal yutulması.");
+         }
+         if (localRiskIntensity > 50) {
+           threats.push("Yolcu uçakları ve sivil havacılık için ölümcül radyasyon riski.");
+           threats.push("GPS uydularında santimetre/metre bazlı devasa navigasyon şaşmaları.");
+         }
+         if (localRiskIntensity > 120) {
+            threats.push("Araç ve uydu CPU'larında donanımsal mantık devresi (SEU) çöküşü.");
+         }
+       } else if (activeLayer === "gic") {
+         threats.push("Yeraltı iletkenlerinde ufak zemin akımları (GIC) sızıntısı.");
+         if (localRiskIntensity > 15) {
+           threats.push("Kıtasal enerji nakil hatlarında istenmeyen ekstra akım indüklenmesi.");
+         }
+         if (localRiskIntensity > 50) {
+           threats.push("Şebeke transformatörlerinde çekirdek doyması, reaktif güç kaybı.");
+         }
+         if (localRiskIntensity > 120) {
+           threats.push("Trafolarda izolasyon erimesi ve geniş çaplı kıtasal karartma (Blackout).");
+         }
+       }
+     }
+
+     return { level, color, bgColor, borderColor, threats, intensity: localRiskIntensity };
+  }, [localRiskIntensity, activeLayer]);
 
   const [srsDate, setSrsDate] = useState<string>("Yükleniyor...");
 
@@ -247,14 +512,20 @@ export default function AppInterface() {
 
     let totalSimKp = (baseKp + bzEffect);
 
-    // 3. By Component Effect (Alacakaranlık / Şafak sapması)
-    const byEffect = (Math.abs(simBy) / 50) * (-0.3); // Şiddeti ufak saptırır
+    // 3. Helicity Multiplier (Sarmal Dönüş Yönünün Şiddet Artırımı / Rezonansı)
+    let helicityMultiplier = 1;
+    if (simBz < 0 && simHelicity === "CW") helicityMultiplier = 1.15;
+    else if (simBz > 0 && simHelicity === "CCW") helicityMultiplier = 0.85;
+    totalSimKp *= helicityMultiplier;
+
+    // 4. By Component Effect (Alacakaranlık / Şafak sapması)
+    const byEffect = (Math.abs(simBy) / 50) * (-0.3);
     totalSimKp += byEffect;
 
     // Boundary Limits
     totalSimKp = Math.max(0, Math.min(9, totalSimKp));
     setSimulatedKp(Math.round(totalSimKp * 10) / 10);
-  }, [simBx, simBy, simBz, cmePrediction]);
+  }, [simBx, simBy, simBz, simHelicity, cmePrediction]);
 
 
   // ===== 4) AUTOCOMPLETE ENGINE =====
@@ -406,6 +677,42 @@ export default function AppInterface() {
             </div>
           </div>
 
+          {/* Bölgesel Etki Analizi */}
+          <div className={`bg-black/30 backdrop-blur-2xl border ${regionalRiskData ? regionalRiskData.borderColor : 'border-white/10'} p-5 rounded-3xl shadow-2xl flex flex-col gap-3 transition-colors duration-500`}>
+            <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center justify-between">
+              <span className="flex items-center gap-2"><ShieldCheck className="w-3 h-3" /> Bölgesel Etki Analizi</span>
+              {regionalRiskData && (
+                <span className={`px-2 py-0.5 rounded-full text-[8px] border font-bold ${regionalRiskData.borderColor} ${regionalRiskData.bgColor} ${regionalRiskData.color}`}>
+                  RİSK: {regionalRiskData.level}
+                </span>
+              )}
+            </h2>
+            
+            {activeLayer === "none" ? (
+              <p className="text-[10px] text-white/30 uppercase tracking-widest leading-relaxed mt-2 text-center">
+                Analizi Görmek İçin Harita Katmanı Seçiniz
+              </p>
+            ) : regionalRiskData?.level === "Normal" ? (
+              <p className="text-[10px] text-green-400/70 uppercase tracking-widest leading-relaxed mt-2 text-center flex flex-col items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-green-500/50" />
+                Sistematik Tehdit Yok.<br />
+                <span className="text-[8px] text-white/30">(Hedef lokasyon, risk bandının dışında veya güvenli enlemde)</span>
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2 mt-2">
+                <p className="text-[10px] text-white/50 uppercase tracking-widest mb-1">Olası Altyapı Etkileri:</p>
+                <ul className="flex flex-col gap-2">
+                  {regionalRiskData?.threats.map((t, i) => (
+                    <li key={i} className="flex gap-2 text-xs text-white/70 leading-relaxed font-light">
+                      <AlertTriangle className={`w-3 h-3 mt-0.5 shrink-0 ${regionalRiskData.color}`} />
+                      {t}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
           {/* GSM Space Weather Simulator */}
           <div className="bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl flex flex-col gap-4 group hover:bg-black/40 transition-all duration-500 relative overflow-hidden">
             <div className="absolute top-0 left-0 w-32 h-32 bg-purple-600/10 blur-3xl rounded-full z-0 pointer-events-none" />
@@ -464,6 +771,33 @@ export default function AppInterface() {
                     <span>{simBz} nT</span>
                   </div>
                   <input type="range" min="-50" max="50" step="1" value={simBz} onChange={(e) => setSimBz(parseInt(e.target.value))} className="w-full h-1 bg-white/10 shadow-[0_0_10px_rgba(255,255,255,0.1)] rounded-lg appearance-none cursor-pointer" />
+                </div>
+              </div>
+
+              {/* Helicity Toggle (CW / CCW) */}
+              <div className="flex flex-col gap-2 mt-2">
+                <span className="text-[9px] font-bold text-white/50 uppercase tracking-widest">CME Sarmal Yönü (Helicity)</span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setSimHelicity("CW")}
+                    className={`flex-1 py-2 rounded-xl text-[10px] font-bold uppercase tracking-widest border transition-all duration-300 ${
+                      simHelicity === "CW"
+                        ? "bg-purple-500/20 border-purple-500/50 text-purple-300 shadow-[0_0_15px_rgba(168,85,247,0.3)]"
+                        : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10"
+                    }`}
+                  >
+                    ↻ Saat Yönü
+                  </button>
+                  <button
+                    onClick={() => setSimHelicity("CCW")}
+                    className={`flex-1 py-2 rounded-xl text-[10px] font-bold uppercase tracking-widest border transition-all duration-300 ${
+                      simHelicity === "CCW"
+                        ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.3)]"
+                        : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10"
+                    }`}
+                  >
+                    ↺ Ters Yön
+                  </button>
                 </div>
               </div>
 
