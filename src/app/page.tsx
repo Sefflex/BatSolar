@@ -576,27 +576,27 @@ export default function AppInterface() {
           </div>
         </div>
 
-        {/* --- ORTA ÜST MODÜL: Bölgesel Etki Analizi --- */}
-        <div className="absolute top-8 left-1/2 -translate-x-1/2 pointer-events-auto">
-          <div className={`bg-[#050510]/80 backdrop-blur-md border ${regionalRiskData ? regionalRiskData.borderColor : 'border-white/5'} px-6 py-4 rounded-[12px] shadow-2xl flex flex-col items-center gap-1 min-w-[320px] transition-all duration-500`}>
-            <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center gap-2">
-              <ShieldCheck className="w-3 h-3 text-white/40" /> Bölgesel Etki Analizi
-            </h2>
-            <div className="mt-1 text-center font-mono">
-              {activeLayer === "none" ? (
-                <span className="text-[11px] text-white/30 uppercase tracking-[0.1em]">ANALİZ İÇİN KATMAN ŞEÇİN</span>
-              ) : regionalRiskData?.level === "Normal" ? (
-                 <span className="text-[12px] text-green-400 font-bold uppercase tracking-[0.1em]">SİSTEMATİK TEHDİT YOK</span>
-              ) : (
-                 <span className={`text-[14px] font-bold uppercase tracking-[0.1em] ${regionalRiskData?.color}`}>TEHDİT SEVİYESİ: {regionalRiskData?.level}</span>
-              )}
-            </div>
-          </div>
-        </div>
+        {/* --- ORTA ÜST MODÜL KALDIRILDI: SAĞA TAŞINDI --- */}
 
         {/* --- SAĞ TARAFI: Veri Dashboard (HUD) --- */}
         <div className="pointer-events-auto flex flex-col gap-4 w-[260px] lg:w-[280px] xl:w-[320px] max-h-full overflow-y-auto custom-scrollbar pl-2 pb-6">
           
+          {/* BÖLGESEL ETKİ ANALİZİ (YENİ KARE TASARIM) */}
+          <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-3 shadow-xl pointer-events-auto">
+            <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 mb-1">
+              <ShieldCheck className="w-3 h-3 text-cyan-400" /> Bölgesel Etki Analizi
+            </h2>
+            <div className={`flex flex-col items-center justify-center p-3 h-[70px] border ${regionalRiskData ? regionalRiskData.borderColor : 'border-white/5'} ${regionalRiskData?.bgColor || 'bg-black/20'} rounded-xl transition-all`}>
+              {activeLayer === "none" ? (
+                <span className="text-[10px] text-white/30 uppercase tracking-[0.1em] text-center leading-snug">Analiz İçin Katman Seçin</span>
+              ) : regionalRiskData?.level === "Normal" ? (
+                 <span className="text-[11px] text-green-400 font-bold uppercase tracking-[0.1em] text-center leading-snug">Sistematik Tehdit Yok</span>
+              ) : (
+                 <span className={`text-[11px] font-bold uppercase tracking-[0.1em] text-center leading-snug ${regionalRiskData?.color}`}>{regionalRiskData?.level}</span>
+              )}
+            </div>
+          </div>
+
           {/* CANLI PATLAMA (CME) RİSKİ */}
           <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-3 shadow-xl">
             <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center gap-2 mb-1">
