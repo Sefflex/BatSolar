@@ -12,6 +12,13 @@ interface GlobeComponentProps {
   center: [number, number]; // [lat, lng]
   activeLayer: "none" | "aurora" | "sep" | "gic";
   simulatedKp: number;
+  showSolarSim?: boolean;
+  cmeSpeed?: number; // km/s
+  helicity?: "CW" | "CCW";
+  currentHour?: number;
+  flareClass?: string;
+  riskLevel?: string;
+  threatScore?: number;
   locationName?: string;
   centerVersion?: number;
   onGlobeClick?: (lat: number, lng: number) => void;
@@ -89,78 +96,12 @@ function createHeatmapPalette(): Uint8ClampedArray {
   return palette;
 }
 
-// Convert lat/lng to equirectangular canvas pixel coordinates
-function latLngToXY(lat: number, lng: number): [number, number] {
-  const x = ((lng + 180) / 360) * CANVAS_W;
-  const y = ((90 - lat) / 180) * CANVAS_H;
-  return [x, y];
-}
-
-// Generate heatmap data points based on layer type and Kp intensity
-function generateHeatPoints(
-  layer: "aurora" | "sep" | "gic",
-  kp: number
-): { x: number; y: number; radius: number; intensity: number }[] {
-  const points: { x: number; y: number; radius: number; intensity: number }[] = [];
-  
-  // Base brush radius scales with Kp (this is the SPREAD, not color)
-  // Canvas is 2048x1024. After cos(lat) compensation, radius on sphere ≈ radius/5.7 degrees.
-  // We want moderate but visible coverage with natural overlap for density effect.
-  const baseRadius = 25 + kp * 8; // 25px at Kp0 (~4°), 97px at Kp9 (~17°)
-  const pointCount = Math.floor(20 + kp * 10); // gradual density increase
-  const intensity = Math.min(0.7, 0.15 + kp * 0.06); // builds slowly, overlaps create density
-
-  // Use a seeded-like approach with a fixed set of random values
-  // so the heatmap doesn't flicker on every re-render
-  const seed = layer === "aurora" ? 1 : layer === "gic" ? 2 : 3;
-  const pseudoRandom = (i: number, offset: number) => {
-    const x = Math.sin(seed * 1000 + i * 127.1 + offset * 311.7) * 43758.5453;
-    return x - Math.floor(x);
-  };
-
-  if (layer === "aurora") {
-    // Aurora: polar regions, expanding equatorward with higher Kp
-    const minLat = Math.max(40, 78 - kp * 4);
-    
-    for (let i = 0; i < pointCount; i++) {
-      const lng = (pseudoRandom(i, 0) - 0.5) * 360;
-      // North
-      const latN = minLat + pseudoRandom(i, 1) * (90 - minLat);
-      const [xN, yN] = latLngToXY(latN, lng);
-      points.push({ x: xN, y: yN, radius: baseRadius * (0.7 + pseudoRandom(i, 2) * 0.6), intensity });
-      // South
-      const latS = -minLat - pseudoRandom(i, 3) * (90 - minLat);
-      const [xS, yS] = latLngToXY(latS, lng);
-      points.push({ x: xS, y: yS, radius: baseRadius * (0.7 + pseudoRandom(i, 4) * 0.6), intensity });
-    }
-  } else if (layer === "gic") {
-    // GIC: mid-latitude continental regions (30-65 deg)
-    for (let i = 0; i < pointCount; i++) {
-      const lng = (pseudoRandom(i, 0) - 0.5) * 360;
-      const isNorth = pseudoRandom(i, 5) > 0.4; // Bias towards northern hemisphere (more infrastructure)
-      const lat = isNorth
-        ? 25 + pseudoRandom(i, 1) * 40
-        : -(25 + pseudoRandom(i, 1) * 35);
-      const [x, y] = latLngToXY(lat, lng);
-      points.push({ x, y, radius: baseRadius * (0.8 + pseudoRandom(i, 2) * 0.5), intensity });
-    }
-  } else if (layer === "sep") {
-    // SEP: global radiation, concentrated at poles but spreading everywhere
-    for (let i = 0; i < pointCount * 2; i++) {
-      const lng = (pseudoRandom(i, 0) - 0.5) * 360;
-      const lat = (pseudoRandom(i, 1) - 0.5) * 160; // pole to pole
-      const [x, y] = latLngToXY(lat, lng);
-      points.push({ x, y, radius: baseRadius * (0.6 + pseudoRandom(i, 2) * 0.8), intensity: intensity * 0.8 });
-    }
-  }
-
-  return points;
-}
-
+// Heatmap generation is computationally handled directly via pixel loop models.
 // Paint the actual heatmap onto a canvas and return it
 function renderHeatmapCanvas(
   layer: "aurora" | "sep" | "gic",
-  kp: number
+  kp: number,
+  currentHour: number = 12
 ): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = CANVAS_W;
@@ -169,72 +110,285 @@ function renderHeatmapCanvas(
 
   if (layer === "aurora") {
     // ================================================================
-    // AURORA: Direct latitude-based gradient bands (NO random points)
-    // Pole = most intense (red), fading to yellow, green, blue as you
-    // move toward equator. Below the boundary = transparent.
+    // SCIENTIFIC AURORA KDE: OVATION-like Ring Model
+    // Incorporates Magnetic Pole offset, Ring Topology, Day/Night asymmetry,
+    // and Procedural wave noise for organic plasma distortion.
     // ================================================================
-    const minLat = Math.max(35, 78 - kp * 4); // boundary latitude
-    // How wide the aurora band is (in degrees from pole to boundary)
-    const bandWidth = 90 - minLat; // e.g. Kp=5 → 78-20=58° min → band=32°
-
     const imageData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
     const pixels = imageData.data;
 
+    // 1. Magnetic Poles Approximation
+    const nPoleLat = 80, nPoleLng = -72;
+    const sPoleLat = -80, sPoleLng = 108;
+
+    const rad = Math.PI / 180;
+    const nLatRad = nPoleLat * rad;
+    const sLatRad = sPoleLat * rad;
+
+    // 2. Kp-based Structural Parameters
+    const baseRadius = 14 + kp * 1.5;     // Oval radius from pole in degrees
+    const baseThickness = 4.0 + kp * 0.5; // Gaussian falloff thickness
+
+    // Sun is at solarLng. Nightside is opposite.
+    const solarLng = 180 - (currentHour * 15);
+    const nightLng = (solarLng + 180) % 360;
+
     for (let y = 0; y < CANVAS_H; y++) {
-      // Convert pixel row to latitude
-      const lat = 90 - (y / CANVAS_H) * 180; // +90 at top, -90 at bottom
-      const absLat = Math.abs(lat);
+      const lat = 90 - (y / CANVAS_H) * 180; // +90 to -90
+      const isNorth = lat > 0;
 
-      if (absLat < minLat) continue; // below aurora boundary, skip
+      // Optimization: Skip equatorial latitudes to save CPU cycles
+      if (Math.abs(lat) < 40) continue;
 
-      // Normalized position: 0 at boundary, 1 at pole
-      const t = (absLat - minLat) / bandWidth;
-      // Intensity: strongest near pole, fading toward boundary
-      // Use a smooth curve for natural falloff
-      const intensity = Math.pow(t, 0.6) * 255; // 0-255 range for palette lookup
+      const pLat = isNorth ? nPoleLat : sPoleLat;
+      const pLng = isNorth ? nPoleLng : sPoleLng;
+      const pLatRad = isNorth ? nLatRad : sLatRad;
+      const latRad = lat * rad;
+      const cosLatRad = Math.cos(latRad);
+      const cosPLatRad = Math.cos(pLatRad);
 
       for (let x = 0; x < CANVAS_W; x++) {
-        const idx = (y * CANVAS_W + x) * 4;
-        // Paint grayscale intensity (will be remapped to palette later)
-        pixels[idx] = Math.min(255, intensity);     // R (used as intensity)
-        pixels[idx + 1] = 0;
-        pixels[idx + 2] = 0;
-        pixels[idx + 3] = 255; // fully opaque placeholder
+        const lng = (x / CANVAS_W) * 360 - 180; // -180 to +180
+
+        // 3. Angular Distance to Magnetic Pole (Haversine Formula)
+        const dLat = (pLat - lat) * rad;
+        const dLng = (pLng - lng) * rad;
+        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          cosLatRad * cosPLatRad *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        const angularDist = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) / rad;
+
+        // Skip pixels far from the poles quickly
+        if (angularDist > 45) continue;
+
+        // 4. Day/Night Asymmetry Factor
+        // Shortest angular distance between this longitude and the perfect nightside longitude
+        let distToNight = Math.abs(lng - nightLng);
+        if (distToNight > 180) distToNight = 360 - distToNight;
+        const nightFactor = 1 - (distToNight / 180); // 1.0 at night, 0.0 at day
+
+        // The oval is pulled equator-ward and gets thicker/brighter on the night side
+        const ringRadius = baseRadius + nightFactor * 5.0;
+        const ringThickness = baseThickness + nightFactor * 2.5;
+        const intensityMultiplier = 0.35 + nightFactor * 0.65; // Much brighter at night
+
+        // 5. Procedural Noise (Plasma Waves)
+        // Combine a slow wave with a fast wave based on Longitude and Latitude
+        const noise = Math.sin(lng * 6 * rad) * 1.2 +
+          Math.cos((lng * 12 + lat * 8) * rad) * 0.6;
+
+        // 6. Final Intensity Calculation
+        const effectiveDist = angularDist + noise;
+        const distFromRing = Math.abs(effectiveDist - ringRadius);
+
+        // Gaussian bell curve falloff from the inner ring radius
+        const intensity = Math.exp(-(distFromRing * distFromRing) / (ringThickness * ringThickness)) * 255 * intensityMultiplier;
+
+        if (intensity > 3) {
+          const idx = (y * CANVAS_W + x) * 4;
+          pixels[idx] = Math.min(255, intensity); // Red channel used as grayscale accumulator
+          pixels[idx + 1] = 0;
+          pixels[idx + 2] = 0;
+          pixels[idx + 3] = 255; // Placeholder Alpha
+        }
       }
     }
 
     ctx.putImageData(imageData, 0, 0);
 
-  } else {
+  } else if (layer === "sep") {
     // ================================================================
-    // GIC & SEP: Keep scatter-brush approach (will improve later)
+    // SCIENTIFIC SEP KDE: Polar Cap Absorption (PCA) Model
+    // Solar Energetic Particles (SEP) enter Earth along open magnetic
+    // field lines at the poles, creating a solid radiation "cap" that
+    // expands deeply into mid-latitudes during severe events.
     // ================================================================
-    const points = generateHeatPoints(layer, kp);
+    const imageData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+    const pixels = imageData.data;
 
-    for (const p of points) {
-      ctx.save();
-      ctx.translate(p.x, p.y);
+    // 1. Magnetic Poles Approximation (consistent with Aurora)
+    const nPoleLat = 80, nPoleLng = -72;
+    const sPoleLat = -80, sPoleLng = 108;
+    const rad = Math.PI / 180;
 
-      const latRadians = (0.5 - p.y / CANVAS_H) * Math.PI;
-      const cosLat = Math.cos(latRadians);
-      const scaleX = Math.max(0.15, cosLat);
-      ctx.scale(scaleX, 1);
+    // 2. Kp-based PCA Cap Size
+    // Realistic PCA expansion: Kp=0 -> ~10 deg, Kp=9 -> ~28 deg (reaching ~52° Lat)
+    const capRadius = 10 + kp * 2.0; 
+    
+    // Sun is at solarLng. Nightside is opposite.
+    const solarLng = 180 - (currentHour * 15);
+    const nightLng = (solarLng + 180) % 360;
+    
+    for (let y = 0; y < CANVAS_H; y++) {
+      const lat = 90 - (y / CANVAS_H) * 180; // +90 to -90
+      const isNorth = lat > 0;
+      
+      // Optimization: Only skip extreme equator to allow large caps and SAA
+      if (Math.abs(lat) < 15 && Math.abs(lat) > -15) continue; 
+      
+      const pLat = isNorth ? nPoleLat : sPoleLat;
+      const pLng = isNorth ? nPoleLng : sPoleLng;
+      const pLatRad = isNorth ? nPoleLat * rad : sPoleLat * rad;
+      const latRad = lat * rad;
+      const cosLatRad = Math.cos(latRad);
+      const cosPLatRad = Math.cos(pLatRad);
+      
+      for (let x = 0; x < CANVAS_W; x++) {
+        const lng = (x / CANVAS_W) * 360 - 180;
+        
+        // --- 1. Polar Cap Absorption (PCA) Model ---
+        const dLat = (pLat - lat) * rad;
+        const dLng = (pLng - lng) * rad;
+        const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                  cosLatRad * cosPLatRad *
+                  Math.sin(dLng/2) * Math.sin(dLng/2);
+        const angularDist = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) / rad;
+        
+        // Day/Night Asymmetry (Magnetotail pulling) for SEP cap
+        let distToNight = Math.abs(lng - nightLng);
+        if (distToNight > 180) distToNight = 360 - distToNight;
+        const nightFactor = 1 - (distToNight / 180);
+        
+        // Cap extends slightly further on the night side (+4 degrees max)
+        const localCapRadius = capRadius + nightFactor * 4.0; 
+        
+        let intensity = 0;
+        
+        if (angularDist <= localCapRadius + 15) {
+          // Subtle Edge Noise
+          const noise = Math.sin((lng * 2 + lat * 3) * rad) * 0.5;
+          const effectiveDist = Math.max(0, angularDist + noise);
+          
+          const coreRadius = localCapRadius * 0.4;
+          
+          if (effectiveDist <= coreRadius) {
+            intensity = 255;
+          } else {
+            const edgeDist = effectiveDist - coreRadius;
+            const falloffRange = localCapRadius - coreRadius;
+            intensity = Math.exp(-(edgeDist * edgeDist) / (falloffRange * falloffRange * 0.45)) * 255;
+          }
+        }
+        
+        // --- 2. South Atlantic Anomaly (SAA) ---
+        // Massive radiation weak point over Brazil / South Atlantic
+        const saaLat = -25, saaLng = -45;
+        const dSaaLat = (saaLat - lat) * rad;
+        const dSaaLng = (saaLng - lng) * rad;
+        const aSaa = Math.sin(dSaaLat/2) * Math.sin(dSaaLat/2) + 
+                     Math.cos(saaLat*rad) * cosLatRad * Math.sin(dSaaLng/2) * Math.sin(dSaaLng/2);
+        const saaDist = 2 * Math.atan2(Math.sqrt(aSaa), Math.sqrt(1 - aSaa)) / rad;
+        
+        let saaIntensity = 0;
+        const saaRadius = 15 + kp * 0.8; // Expands heavily during storms
+        if (saaDist < saaRadius * 1.5) {
+            // Very soft, diffuse radiation cloud over SAA
+            saaIntensity = Math.exp(-(saaDist * saaDist) / (saaRadius * saaRadius * 0.35)) * 180 * (0.4 + kp/15);
+        }
 
-      const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, p.radius);
-      gradient.addColorStop(0, `rgba(255, 255, 255, ${p.intensity})`);
-      gradient.addColorStop(0.25, `rgba(255, 255, 255, ${p.intensity * 0.5})`);
-      gradient.addColorStop(0.55, `rgba(255, 255, 255, ${p.intensity * 0.15})`);
-      gradient.addColorStop(0.8, `rgba(255, 255, 255, ${p.intensity * 0.03})`);
-      gradient.addColorStop(1, "rgba(255, 255, 255, 0)");
+        // Combine max intensity of PCA and SAA
+        intensity = Math.max(intensity, saaIntensity);
 
-      ctx.globalCompositeOperation = "lighter";
-      ctx.fillStyle = gradient;
-      ctx.beginPath();
-      ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
+        if (intensity > 3) {
+          const idx = (y * CANVAS_W + x) * 4;
+          pixels[idx] = Math.min(255, intensity);
+          pixels[idx + 1] = 0;
+          pixels[idx + 2] = 0;
+          pixels[idx + 3] = 255;
+        }
+      }
     }
+
+    ctx.putImageData(imageData, 0, 0);
+
+  } else if (layer === "gic") {
+    // ================================================================
+    // MACRO GIC RISK CORRIDOR MODEL (Heatmap)
+    // A thick, intense sub-auroral "donut" that represents the regions 
+    // experiencing extreme magnetic induction (dB/dt) on the ground.
+    // Scales strongly with Kp and has night-side substorm amplification.
+    // ================================================================
+    const imageData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+    const pixels = imageData.data;
+
+    // Magnetic Poles Approximation
+    const nPoleLat = 80, nPoleLng = -72;
+    const sPoleLat = -80, sPoleLng = 108;
+
+    const rad = Math.PI / 180;
+    const nLatRad = nPoleLat * rad;
+    const sLatRad = sPoleLat * rad;
+
+    // 2. Kp-based Structural Parameters for GIC Corridor
+    // The Electrojet pushes equatorward significantly under high Kp.
+    const riskCenterRadius = 15 + kp * 2.5;     // Angular distance from pole to center of risk band
+    const riskThickness = 8.0 + kp * 1.5;       // Very thick band (covers entire countries)
+    
+    // Sun & Nightside positioning
+    const solarLng = 180 - (currentHour * 15);
+    const nightLng = (solarLng + 180) % 360;
+
+    for (let y = 0; y < CANVAS_H; y++) {
+      const lat = 90 - (y / CANVAS_H) * 180; // +90 to -90
+      const isNorth = lat > 0;
+
+      // GIC is generally a middle-to-high latitude phenomenon. Skip extremes to save ops.
+      if (Math.abs(lat) < 20) continue; 
+      
+      const pLat = isNorth ? nPoleLat : sPoleLat;
+      const pLng = isNorth ? nPoleLng : sPoleLng;
+      const pLatRad = isNorth ? nLatRad : sLatRad;
+      const latRad = lat * rad;
+      const cosLatRad = Math.cos(latRad);
+      const cosPLatRad = Math.cos(pLatRad);
+      
+      for (let x = 0; x < CANVAS_W; x++) {
+        const lng = (x / CANVAS_W) * 360 - 180;
+
+        // 3. Angular Distance
+        const dLat = (pLat - lat) * rad;
+        const dLng = (pLng - lng) * rad;
+        const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                  cosLatRad * cosPLatRad *
+                  Math.sin(dLng/2) * Math.sin(dLng/2);
+        const angularDist = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) / rad;
+        
+        // Fast skip bounds
+        if (angularDist < 5 || angularDist > riskCenterRadius + riskThickness * 2.5) continue;
+
+        // 4. Day/Night Asymmetry (Substorms induce massive dB/dt on the nightside)
+        let distToNight = Math.abs(lng - nightLng);
+        if (distToNight > 180) distToNight = 360 - distToNight;
+        const nightFactor = 1 - (distToNight / 180); 
+
+        // Nightside pushes further toward equator and gets significantly thicker
+        const localCenter = riskCenterRadius + nightFactor * 6.0; 
+        const localThickness = riskThickness + nightFactor * 4.0; 
+
+        // 5. Ground Induction Noise (Crackle)
+        // We use slightly higher frequency noise than Aurora to simulate localized ground conductivity hotspots
+        const crackle = Math.sin((lng * 12 + lat * 10) * rad) * 1.8 + Math.cos((lng * 8 - lat * 5) * rad);
+        
+        const effectiveDist = angularDist + crackle;
+        const distFromCenter = Math.abs(effectiveDist - localCenter);
+
+        // 6. Intensity Calculation (Gaussian Corridor)
+        // A thick corridor with smooth edges.
+        let intensity = Math.exp(-(distFromCenter * distFromCenter) / (localThickness * localThickness * 0.45)) * 255;
+        
+        // Boost intensity massively during storms and on nightside
+        intensity *= Math.min(1.0, (0.4 + kp/12) * (0.6 + nightFactor * 0.6));
+
+        if (intensity > 3) {
+          const idx = (y * CANVAS_W + x) * 4;
+          pixels[idx] = Math.max(pixels[idx], Math.min(255, intensity)); 
+          pixels[idx + 1] = 0;
+          pixels[idx + 2] = 0;
+          pixels[idx + 3] = Math.max(pixels[idx + 3], 255); // Alpha placeholder
+        }
+      }
+    }
+    ctx.putImageData(imageData, 0, 0);
   }
 
   // Step 2: Read back pixels and remap grayscale -> heatmap color palette
@@ -261,6 +415,13 @@ export default function GlobeComponent({
   center,
   activeLayer,
   simulatedKp,
+  showSolarSim = false,
+  cmeSpeed = 400,
+  helicity = "CW",
+  currentHour = 12,
+  flareClass = "N/A",
+  riskLevel = "Düşük",
+  threatScore = 0,
   locationName,
   centerVersion,
   onGlobeClick,
@@ -269,6 +430,9 @@ export default function GlobeComponent({
   const containerRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const heatmapMeshRef = useRef<THREE.Mesh | null>(null);
+  const solarGroupRef = useRef<THREE.Group | null>(null);
+  const animFrameRef = useRef<number>(0);
+  const prevAltitudeRef = useRef<number>(1.8);
 
   // Marker state
   const [markerData, setMarkerData] = useState<any[]>([]);
@@ -324,19 +488,19 @@ export default function GlobeComponent({
   // Label position update (3D→2D screen projection)
   useEffect(() => {
     if (!globeRef.current || !labelRef.current) return;
-    
+
     const interval = setInterval(() => {
       if (!globeRef.current || !labelRef.current || markerData.length === 0) return;
-      
+
       const globe = globeRef.current;
       const coords = globe.getScreenCoords(center[0], center[1], 0.05);
-      
+
       if (coords && coords.x !== undefined && coords.y !== undefined) {
         // Check if the point is on the visible side of the globe
         const pov = globe.pointOfView();
         const latDiff = Math.abs(pov.lat - center[0]);
         const lngDiff = Math.abs(pov.lng - center[1]);
-        
+
         if (latDiff < 80 && lngDiff < 80) {
           labelRef.current.style.transform = `translate(-50%, -100%) translate(${coords.x}px, ${coords.y - 20}px)`;
           labelRef.current.style.opacity = "1";
@@ -345,7 +509,7 @@ export default function GlobeComponent({
         }
       }
     }, 50); // 20fps label updates
-    
+
     return () => clearInterval(interval);
   }, [center, markerData]);
 
@@ -385,7 +549,7 @@ export default function GlobeComponent({
     if (activeLayer === "none") return;
 
     // Generate the heatmap canvas texture
-    const heatmapCanvas = renderHeatmapCanvas(activeLayer, simulatedKp);
+    const heatmapCanvas = renderHeatmapCanvas(activeLayer, simulatedKp, currentHour);
     const texture = new THREE.CanvasTexture(heatmapCanvas);
     texture.needsUpdate = true;
 
@@ -417,7 +581,259 @@ export default function GlobeComponent({
         heatmapMeshRef.current = null;
       }
     };
-  }, [activeLayer, simulatedKp]);
+  }, [activeLayer, simulatedKp, currentHour]);
+
+  // ========================================================================
+  // DYNAMIC DAY/NIGHT TERMINATOR LIGHTING
+  // ========================================================================
+  useEffect(() => {
+    if (!globeRef.current) return;
+    const scene = globeRef.current.scene();
+    if (!scene) return;
+
+    // Calculate dynamic 3D Sun position based on Earth Time
+    const rad = Math.PI / 180;
+    const solarLng = 180 - (currentHour * 15);
+    const SUN_DIST = 600;
+    const sunPos = new THREE.Vector3(
+      SUN_DIST * Math.sin(solarLng * rad), 
+      0, 
+      SUN_DIST * Math.cos(solarLng * rad)
+    );
+
+    // Override library default ambient light for stark realistic contrast
+    let sunLightFound = false;
+    scene.children.forEach((c: any) => {
+      // Extract library's default Ambientlight
+      if (c.type === 'AmbientLight') {
+         c.intensity = 0.05; // Make night side perfectly dark (but barely visible)
+      }
+      // Repurpose or move the DirectionalLight to act as our true Sun
+      if (c.type === 'DirectionalLight') {
+         c.position.copy(sunPos);
+         c.intensity = 2.5; // Blinding bright sun
+         sunLightFound = true;
+      }
+    });
+
+    // Fallback if the scene doesn't have a directional light
+    if (!sunLightFound) {
+       const lightName = "GeophysicalSunLight";
+       const existingLight = scene.getObjectByName(lightName);
+       if (existingLight) {
+          existingLight.position.copy(sunPos);
+       } else {
+          const dl = new THREE.DirectionalLight(0xffffff, 2.5);
+          dl.name = lightName;
+          dl.position.copy(sunPos);
+          scene.add(dl);
+       }
+    }
+  }, [currentHour]);
+
+  // ========================================================================
+  // SUN-EARTH PARKER SPIRAL SIMULATION
+  // ========================================================================
+  useEffect(() => {
+    if (!globeRef.current) return;
+    const globe = globeRef.current;
+    const scene = globe.scene();
+    if (!scene) return;
+
+    // Cleanup previous
+    if (solarGroupRef.current) {
+      scene.remove(solarGroupRef.current);
+      solarGroupRef.current.traverse((obj: any) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (obj.material.map) obj.material.map.dispose();
+          obj.material.dispose();
+        }
+      });
+      solarGroupRef.current = null;
+    }
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = 0;
+    }
+
+    if (!showSolarSim) {
+      // Zoom back in
+      globe.pointOfView({ altitude: prevAltitudeRef.current }, 1000);
+      return;
+    }
+
+    // Save current altitude and zoom out
+    const pov = globe.pointOfView();
+    prevAltitudeRef.current = pov.altitude || 1.8;
+    globe.pointOfView({ altitude: 5.5 }, 1200);
+
+    const group = new THREE.Group();
+    // Dynamic sun position calculation tracking currentHour directly
+    const rad = Math.PI / 180;
+    const solarLng = 180 - (currentHour * 15);
+    const SUN_DIST = 600;
+    const SUN_POS = new THREE.Vector3(
+      SUN_DIST * Math.sin(solarLng * rad), 
+      0, 
+      SUN_DIST * Math.cos(solarLng * rad)
+    );
+    const EARTH_POS = new THREE.Vector3(0, 0, 0); // Globe is at origin
+
+    // ---- SUN SPHERE ----
+    const sunGeo = new THREE.SphereGeometry(80, 64, 32);
+    const sunMat = new THREE.MeshBasicMaterial({ color: 0xffaa00 });
+    const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+    sunMesh.position.copy(SUN_POS);
+    group.add(sunMesh);
+
+    // ---- SUN GLOW (inner halo) ----
+    const glowGeo = new THREE.SphereGeometry(100, 32, 16);
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0xffdd44,
+      transparent: true,
+      opacity: 0.15,
+      side: THREE.BackSide,
+    });
+    const glowMesh = new THREE.Mesh(glowGeo, glowMat);
+    glowMesh.position.copy(SUN_POS);
+    group.add(glowMesh);
+
+    // ---- SUN CORONA (outer glow) ----
+    const coronaGeo = new THREE.SphereGeometry(130, 32, 16);
+    const coronaMat = new THREE.MeshBasicMaterial({
+      color: 0xff8800,
+      transparent: true,
+      opacity: 0.06,
+      side: THREE.BackSide,
+    });
+    const coronaMesh = new THREE.Mesh(coronaGeo, coronaMat);
+    coronaMesh.position.copy(SUN_POS);
+    group.add(coronaMesh);
+
+    // ---- PARKER SPIRAL CURVE ----
+    // Physics: Parker spiral angle depends on solar wind speed
+    // tan(φ) = ωr/v, where ω = 2π/25.4 days (solar rotation)
+    // Slow wind (400 km/s) → ~45° → more spiral turns
+    // Fast CME (1500 km/s) → ~15° → nearly straight
+    const spiralTurns = Math.max(1, 5 - (cmeSpeed / 400)); // 400→4 turns, 800→3, 1500→1.25
+    const spiralAmplitude = 55; // visible but not overwhelming
+    const spiralPoints: THREE.Vector3[] = [];
+    const STEPS = 300;
+    const direction = helicity === "CW" ? 1 : -1;
+
+    for (let i = 0; i <= STEPS; i++) {
+      const t = i / STEPS;
+      const x = SUN_POS.x + (EARTH_POS.x - SUN_POS.x) * t;
+      const angle = t * spiralTurns * Math.PI * 2 * direction;
+      const decay = 1 - t * 0.4; // spiral loosens slightly near Earth
+      const y = Math.sin(angle) * spiralAmplitude * decay;
+      const z = Math.cos(angle) * spiralAmplitude * decay;
+      spiralPoints.push(new THREE.Vector3(x, y, z));
+    }
+
+    const spiralCurve = new THREE.CatmullRomCurve3(spiralPoints);
+    const tubeGeo = new THREE.TubeGeometry(spiralCurve, 300, 2, 8, false);
+    const tubeMat = new THREE.MeshBasicMaterial({
+      color: 0xff6600,
+      transparent: true,
+      opacity: 0.35,
+    });
+    const tubeMesh = new THREE.Mesh(tubeGeo, tubeMat);
+    group.add(tubeMesh);
+
+    // ---- ANIMATED PARTICLES ----
+    const PARTICLE_COUNT = 8;
+    const particles: THREE.Mesh[] = [];
+    const particleOffsets: number[] = [];
+    const particleGeo = new THREE.SphereGeometry(3, 16, 8);
+    const particleMat = new THREE.MeshBasicMaterial({
+      color: 0xffcc00,
+      transparent: true,
+      opacity: 0.9,
+    });
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = new THREE.Mesh(particleGeo, particleMat.clone());
+      particles.push(p);
+      particleOffsets.push(i / PARTICLE_COUNT); // evenly distributed
+      group.add(p);
+    }
+
+    // ---- INFO LABEL (using a sprite with canvas texture) ----
+    const labelCanvas = document.createElement('canvas');
+    labelCanvas.width = 600;
+    labelCanvas.height = 180;
+    const lctx = labelCanvas.getContext('2d')!;
+    lctx.fillStyle = 'rgba(0,0,0,0.75)';
+    lctx.roundRect(0, 0, 600, 180, 20);
+    lctx.fill();
+    lctx.strokeStyle = 'rgba(255,140,0,0.4)';
+    lctx.lineWidth = 2;
+    lctx.roundRect(0, 0, 600, 180, 20);
+    lctx.stroke();
+    lctx.fillStyle = '#ffffff';
+    lctx.font = 'bold 26px Arial';
+    lctx.fillText(`CME H\u0131z\u0131: ~${cmeSpeed} km/s`, 24, 40);
+    lctx.fillStyle = '#ffaa00';
+    lctx.font = '22px Arial';
+    lctx.fillText(`Sarmal: ${helicity === 'CW' ? 'Saat Y\u00f6n\u00fcnde' : 'Ters Y\u00f6n'}`, 24, 75);
+    lctx.fillStyle = threatScore >= 100 ? '#ff4444' : threatScore >= 50 ? '#ffaa00' : '#44ff88';
+    lctx.font = 'bold 22px Arial';
+    lctx.fillText(`Risk: ${riskLevel}  |  SSRI: ${threatScore}`, 24, 115);
+    lctx.fillStyle = '#aaaaaa';
+    lctx.font = '18px Arial';
+    lctx.fillText(`Flare S\u0131n\u0131f\u0131: ${flareClass}`, 24, 155);
+
+    const labelTexture = new THREE.CanvasTexture(labelCanvas);
+    const labelMat = new THREE.SpriteMaterial({ map: labelTexture, transparent: true });
+    const labelSprite = new THREE.Sprite(labelMat);
+    labelSprite.scale.set(120, 30, 1);
+    labelSprite.position.set(-300, 100, 0);
+    group.add(labelSprite);
+
+    scene.add(group);
+    solarGroupRef.current = group;
+
+    // ---- ANIMATION LOOP ----
+    const speed = Math.max(0.001, cmeSpeed / 200000); // normalized speed
+    let clock = 0;
+
+    const animate = () => {
+      clock += speed;
+
+      // Move particles along spiral
+      for (let i = 0; i < particles.length; i++) {
+        let t = (particleOffsets[i] + clock) % 1;
+        const pos = spiralCurve.getPoint(t);
+        particles[i].position.copy(pos);
+        // Fade near endpoints
+        const fade = Math.sin(t * Math.PI);
+        (particles[i].material as THREE.MeshBasicMaterial).opacity = fade * 0.9;
+      }
+
+      // Gentle sun glow pulse
+      glowMat.opacity = 0.12 + Math.sin(clock * 20) * 0.04;
+
+      animFrameRef.current = requestAnimationFrame(animate);
+    };
+    animate();
+
+    return () => {
+      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      if (solarGroupRef.current && scene) {
+        scene.remove(solarGroupRef.current);
+        solarGroupRef.current.traverse((obj: any) => {
+          if (obj.geometry) obj.geometry.dispose();
+          if (obj.material) {
+            if (obj.material.map) obj.material.map.dispose();
+            obj.material.dispose();
+          }
+        });
+        solarGroupRef.current = null;
+      }
+    };
+  }, [showSolarSim, cmeSpeed, helicity, flareClass, riskLevel, threatScore, currentHour]);
 
   return (
     <div ref={containerRef} className="w-full h-full relative">

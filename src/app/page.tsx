@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
 import axios from "axios";
 import { format, subDays } from "date-fns";
-import { 
+import {
   Search, Navigation, Activity, Sun, AlertTriangle, ShieldCheck, Info, Flame, Cpu
 } from "lucide-react";
 
@@ -21,13 +21,14 @@ export default function AppInterface() {
   const [isLayerMenuOpen, setIsLayerMenuOpen] = useState(false);
   const [locationName, setLocationName] = useState<string>("Ankara, Türkiye");
   const [centerVersion, setCenterVersion] = useState(0);
-  
+
   // Modals Data Variables
   const [currentKp, setCurrentKp] = useState<number>(0);
   const [systemSafety, setSystemSafety] = useState<"Safe" | "Warning" | "Critical">("Safe");
 
-  // Takvim
+  // Takvim ve Zaman
   const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
+  const [currentHour, setCurrentHour] = useState<number>(new Date().getUTCHours());
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
 
@@ -59,7 +60,6 @@ export default function AppInterface() {
   const [simBx, setSimBx] = useState<number>(0);
   const [simBy, setSimBy] = useState<number>(0);
   const [simBz, setSimBz] = useState<number>(0);
-  const [simHelicity, setSimHelicity] = useState<"CW" | "CCW">("CW"); // Saat yönü (CW), tersi (CCW)
   const [simulatedKp, setSimulatedKp] = useState<number>(0);
 
   const [srsDate, setSrsDate] = useState<string>("Yükleniyor...");
@@ -186,10 +186,10 @@ export default function AppInterface() {
     // API'nin Sağladığı Tüm Geçmiş Üzerinden Evrim Analizi (HER ZAMAN GÜNCEL TARIHE GÖRE)
     const latestDate = availableDates[0] || selectedDate;
     const latestResult = calculateScoreForDate(allRegionsCache, latestDate);
-    
+
     const pastDates = availableDates.filter(d => d <= latestDate).sort().reverse();
     const totalDaysAvailable = pastDates.length;
-    
+
     let baseScore = latestResult?.threatScore ?? 0;
     if (totalDaysAvailable > 1) {
       const oldestDateStr = pastDates[pastDates.length - 1]; // En eski tarih
@@ -245,21 +245,16 @@ export default function AppInterface() {
       bzEffect = (Math.abs(simBz) / 50) * 4.5;
     }
 
-    // 3. Helicity Multiplier (Sarmal Dönüş Yönünün Şiddet Artırımı / Rezonansı)
-    let helicityMultiplier = 1;
-    if (simBz < 0 && simHelicity === "CW") helicityMultiplier = 1.15; // Güney + Saat Yönü yıkıcı sinerji
-    else if (simBz > 0 && simHelicity === "CCW") helicityMultiplier = 0.85;
+    let totalSimKp = (baseKp + bzEffect);
 
-    let totalSimKp = (baseKp + bzEffect) * helicityMultiplier;
-    
-    // 4. By Component Effect (Alacakaranlık / Şafak sapması)
+    // 3. By Component Effect (Alacakaranlık / Şafak sapması)
     const byEffect = (Math.abs(simBy) / 50) * (-0.3); // Şiddeti ufak saptırır
     totalSimKp += byEffect;
 
     // Boundary Limits
     totalSimKp = Math.max(0, Math.min(9, totalSimKp));
     setSimulatedKp(Math.round(totalSimKp * 10) / 10);
-  }, [simBx, simBy, simBz, simHelicity, cmePrediction]);
+  }, [simBx, simBy, simBz, cmePrediction]);
 
 
   // ===== 4) AUTOCOMPLETE ENGINE =====
@@ -306,7 +301,7 @@ export default function AppInterface() {
       } else {
         alert("Konum bulunamadı!");
       }
-    } catch(err) {
+    } catch (err) {
       console.error("Geocoding failed", err);
     } finally {
       setGeoLoading(false);
@@ -327,20 +322,21 @@ export default function AppInterface() {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden font-sans antialiased text-white selection:bg-green-500/30">
-      
+
       {/* 3D GLOBE ENGINE LAYER */}
       <div className="absolute inset-0 z-0">
-        <ThreeGlobeComponent 
-          center={mapCenter} 
+        <ThreeGlobeComponent
+          center={mapCenter}
           activeLayer={activeLayer}
-          simulatedKp={simulatedKp} 
+          simulatedKp={simulatedKp}
+          currentHour={currentHour}
           locationName={locationName}
           centerVersion={centerVersion}
           onGlobeClick={(lat, lng) => {
-             setMapCenter([lat, lng]);
-             setLocationName(`Lat: ${lat.toFixed(2)}, Lng: ${lng.toFixed(2)}`);
-             setCenterVersion(v => v + 1);
-          }} 
+            setMapCenter([lat, lng]);
+            setLocationName(`Lat: ${lat.toFixed(2)}, Lng: ${lng.toFixed(2)}`);
+            setCenterVersion(v => v + 1);
+          }}
         />
       </div>
 
@@ -349,22 +345,22 @@ export default function AppInterface() {
 
         {/* LEFT COLUMN: Search & Action Details */}
         <div className="pointer-events-auto flex flex-col gap-6 w-full md:w-[380px] h-max max-h-full">
-          
+
           {/* Top Left: Search & Coordinate Panel */}
           <div className="bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl flex flex-col gap-4 group hover:bg-black/40 transition-all duration-500">
             <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2">
-               <Navigation className="w-3 h-3" /> Yörünge Hedefleme Kiti
+              <Navigation className="w-3 h-3" /> Yörünge Hedefleme Kiti
             </h2>
-            
+
             <div className="relative z-50">
               <form onSubmit={handleSearch} className="relative flex items-center">
                 <Search className="absolute left-4 w-4 h-4 text-white/50" />
-                <input 
-                   type="text" 
-                   placeholder="Gezegen yüzeyinde arama yap..."
-                   value={searchQuery}
-                   onChange={(e) => setSearchQuery(e.target.value)}
-                   className="w-full bg-white/5 border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all font-light placeholder:text-white/30 text-white"
+                <input
+                  type="text"
+                  placeholder="Gezegen yüzeyinde arama yap..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full bg-white/5 border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all font-light placeholder:text-white/30 text-white"
                 />
                 <button type="submit" disabled={geoLoading || isSearching} className="absolute right-2 px-3 py-1 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-medium backdrop-blur-md transition-all flex items-center justify-center">
                   {(geoLoading || isSearching) ? <div className="w-3 h-3 border-2 border-white/50 border-t-white rounded-full animate-spin" /> : "Bul"}
@@ -375,49 +371,49 @@ export default function AppInterface() {
               {suggestions.length > 0 && (
                 <div className="absolute top-full left-0 mt-2 w-full bg-black/90 backdrop-blur-3xl shadow-[0_10px_40px_rgba(0,0,0,0.8)] border border-white/10 rounded-2xl overflow-hidden flex flex-col max-h-[250px] overflow-y-auto custom-scrollbar">
                   {suggestions.map((s, idx) => (
-                     <div 
-                       key={idx}
-                       onClick={() => selectLocation(s)}
-                       className="px-4 py-3 cursor-pointer transition-all border-b border-white/5 last:border-0 hover:bg-[#0a84ff]/20 flex flex-col group"
-                     >
-                        <span className="text-[11px] font-bold text-white group-hover:text-[#0a84ff] transition-colors">{s.display_name.split(',')[0]}</span>
-                        <span className="text-[9px] text-white/40 uppercase mt-0.5 max-w-full truncate">{s.display_name}</span>
-                     </div>
+                    <div
+                      key={idx}
+                      onClick={() => selectLocation(s)}
+                      className="px-4 py-3 cursor-pointer transition-all border-b border-white/5 last:border-0 hover:bg-[#0a84ff]/20 flex flex-col group"
+                    >
+                      <span className="text-[11px] font-bold text-white group-hover:text-[#0a84ff] transition-colors">{s.display_name.split(',')[0]}</span>
+                      <span className="text-[9px] text-white/40 uppercase mt-0.5 max-w-full truncate">{s.display_name}</span>
+                    </div>
                   ))}
                 </div>
               )}
             </div>
 
             <div className="flex gap-3">
-               <div className="flex-1 bg-white/5 border border-white/10 rounded-2xl p-3 flex flex-col">
-                 <span className="text-white/30 text-[9px] uppercase font-bold mb-1">Enlem (X)</span>
-                 <input 
-                   type="number" step="any"
-                   value={mapCenter[0]} 
-                   onChange={(e) => setMapCenter([parseFloat(e.target.value) || 0, mapCenter[1]])}
-                   className="bg-transparent text-sm w-full outline-none font-mono text-white tracking-widest"
-                 />
-               </div>
-               <div className="flex-1 bg-white/5 border border-white/10 rounded-2xl p-3 flex flex-col">
-                 <span className="text-white/30 text-[9px] uppercase font-bold mb-1">Boylam (Y)</span>
-                 <input 
-                   type="number" step="any"
-                   value={mapCenter[1]} 
-                   onChange={(e) => setMapCenter([mapCenter[0], parseFloat(e.target.value) || 0])}
-                   className="bg-transparent text-sm w-full outline-none font-mono text-white tracking-widest"
-                 />
-               </div>
+              <div className="flex-1 bg-white/5 border border-white/10 rounded-2xl p-3 flex flex-col">
+                <span className="text-white/30 text-[9px] uppercase font-bold mb-1">Enlem (X)</span>
+                <input
+                  type="number" step="any"
+                  value={mapCenter[0]}
+                  onChange={(e) => setMapCenter([parseFloat(e.target.value) || 0, mapCenter[1]])}
+                  className="bg-transparent text-sm w-full outline-none font-mono text-white tracking-widest"
+                />
+              </div>
+              <div className="flex-1 bg-white/5 border border-white/10 rounded-2xl p-3 flex flex-col">
+                <span className="text-white/30 text-[9px] uppercase font-bold mb-1">Boylam (Y)</span>
+                <input
+                  type="number" step="any"
+                  value={mapCenter[1]}
+                  onChange={(e) => setMapCenter([mapCenter[0], parseFloat(e.target.value) || 0])}
+                  className="bg-transparent text-sm w-full outline-none font-mono text-white tracking-widest"
+                />
+              </div>
             </div>
           </div>
 
           {/* GSM Space Weather Simulator */}
           <div className="bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl flex flex-col gap-4 group hover:bg-black/40 transition-all duration-500 relative overflow-hidden">
             <div className="absolute top-0 left-0 w-32 h-32 bg-purple-600/10 blur-3xl rounded-full z-0 pointer-events-none" />
-            
+
             <div className="relative z-10 flex justify-between items-start">
               <div className="flex flex-col gap-1">
                 <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2">
-                   <Cpu className="w-3 h-3 text-purple-400" /> Manyetik Simülatör (GSM)
+                  <Cpu className="w-3 h-3 text-purple-400" /> Manyetik Simülatör (GSM)
                 </h2>
               </div>
               <span className={`text-[9px] font-mono px-2 py-0.5 rounded border uppercase tracking-wider ${simulatedKp >= 7 ? 'bg-red-500/20 text-red-500 border-red-500/30' : simulatedKp >= 5 ? 'bg-orange-500/20 text-orange-400 border-orange-500/30' : 'bg-[#0a84ff]/20 text-[#0a84ff] border-[#0a84ff]/30'}`}>
@@ -433,72 +429,62 @@ export default function AppInterface() {
               <div className="flex flex-col pb-1 ml-auto text-right">
                 <span className="text-[9px] text-white/40 uppercase font-bold">Tahmini Fırtına Şiddeti</span>
                 <span className={`text-sm font-bold tracking-wider uppercase ${simulatedKp >= 8 ? 'text-purple-400' : simulatedKp >= 6 ? 'text-red-400' : simulatedKp >= 4 ? 'text-orange-400' : 'text-[#0a84ff]'}`}>
-                   {simulatedKp >= 8.5 ? 'G5 (Ekstrem Fırtına)' : 
-                    simulatedKp >= 7.5 ? 'G4 (Şiddetli Fırtına)' : 
-                    simulatedKp >= 6.0 ? 'G3 (Güçlü Fırtına)' : 
-                    simulatedKp >= 4.5 ? 'G2 (Orta Fırtına)' : 
-                    simulatedKp >= 3.0 ? 'G1 (Minör Fırtına)' : 'G0 (Stabil Rüzgar)'}
+                  {simulatedKp >= 8.5 ? 'G5 (Ekstrem Fırtına)' :
+                    simulatedKp >= 7.5 ? 'G4 (Şiddetli Fırtına)' :
+                      simulatedKp >= 6.0 ? 'G3 (Güçlü Fırtına)' :
+                        simulatedKp >= 4.5 ? 'G2 (Orta Fırtına)' :
+                          simulatedKp >= 3.0 ? 'G1 (Minör Fırtına)' : 'G0 (Stabil Rüzgar)'}
                 </span>
               </div>
             </div>
 
             <div className="relative z-10 flex flex-col gap-5 mt-2">
-               {/* Helicity Toggle */}
-               <div className="flex items-center justify-between p-2 rounded-xl border border-white/5 bg-black/50">
-                 <span className="text-[9px] text-white/60 uppercase font-bold tracking-wider pl-2">Sarmal Yönü (Helicity)</span>
-                 <div className="flex gap-1 p-1 rounded-lg">
-                   <button onClick={() => setSimHelicity("CCW")} className={`px-4 py-1 text-[9px] font-bold uppercase rounded-md transition-all ${simHelicity === "CCW" ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/70'}`}>Saat Yönünün Tersinde</button>
-                   <button onClick={() => setSimHelicity("CW")} className={`px-4 py-1 text-[9px] font-bold uppercase rounded-md transition-all ${simHelicity === "CW" ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/70'}`}>Saat Yönünde</button>
-                 </div>
-               </div>
+              {/* Magnetic Vector Sliders */}
+              <div className="flex flex-col gap-4">
+                {/* Bx */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
+                    <span>B<sub className="-ml-0.5">x</sub></span> <span>{simBx} nT</span>
+                  </div>
+                  <input type="range" min="-30" max="30" step="1" value={simBx} onChange={(e) => setSimBx(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
+                </div>
 
-               {/* Magnetic Vector Sliders */}
-               <div className="flex flex-col gap-4">
-                 {/* Bx */}
-                 <div className="flex flex-col gap-2">
-                   <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
-                     <span>B<sub className="-ml-0.5">x</sub></span> <span>{simBx} nT</span>
-                   </div>
-                   <input type="range" min="-30" max="30" step="1" value={simBx} onChange={(e) => setSimBx(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
-                 </div>
-                 
-                 {/* By */}
-                 <div className="flex flex-col gap-2">
-                   <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
-                     <span>B<sub className="-ml-0.5">y</sub></span> <span>{simBy} nT</span>
-                   </div>
-                   <input type="range" min="-30" max="30" step="1" value={simBy} onChange={(e) => setSimBy(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
-                 </div>
+                {/* By */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
+                    <span>B<sub className="-ml-0.5">y</sub></span> <span>{simBy} nT</span>
+                  </div>
+                  <input type="range" min="-30" max="30" step="1" value={simBy} onChange={(e) => setSimBy(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
+                </div>
 
-                 {/* Bz (Critical) */}
-                 <div className="flex flex-col gap-2 mt-2">
-                   <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
-                     <span>B<sub className="text-[8px] -ml-1">z</sub></span>
-                     <span>{simBz} nT</span>
-                   </div>
-                   <input type="range" min="-50" max="50" step="1" value={simBz} onChange={(e) => setSimBz(parseInt(e.target.value))} className="w-full h-1 bg-white/10 shadow-[0_0_10px_rgba(255,255,255,0.1)] rounded-lg appearance-none cursor-pointer" />
-                 </div>
-               </div>
+                {/* Bz (Critical) */}
+                <div className="flex flex-col gap-2 mt-2">
+                  <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
+                    <span>B<sub className="text-[8px] -ml-1">z</sub></span>
+                    <span>{simBz} nT</span>
+                  </div>
+                  <input type="range" min="-50" max="50" step="1" value={simBz} onChange={(e) => setSimBz(parseInt(e.target.value))} className="w-full h-1 bg-white/10 shadow-[0_0_10px_rgba(255,255,255,0.1)] rounded-lg appearance-none cursor-pointer" />
+                </div>
+              </div>
 
             </div>
           </div>
 
           {/* Heatmap Layer Selector */}
           <div className="relative w-full">
-            <button 
+            <button
               onClick={() => setIsLayerMenuOpen(!isLayerMenuOpen)}
-              className={`w-full backdrop-blur-2xl border p-4 rounded-2xl flex items-center justify-between transition-all duration-300 font-medium ${
-                activeLayer !== "none" 
-                  ? 'bg-[#0a84ff]/20 border-[#0a84ff]/50 shadow-[0_0_20px_rgba(10,132,255,0.3)] text-white' 
+              className={`w-full backdrop-blur-2xl border p-4 rounded-2xl flex items-center justify-between transition-all duration-300 font-medium ${activeLayer !== "none"
+                  ? 'bg-[#0a84ff]/20 border-[#0a84ff]/50 shadow-[0_0_20px_rgba(10,132,255,0.3)] text-white'
                   : 'bg-black/30 border-white/10 text-white/70 hover:bg-black/50 hover:text-white'
-              }`}
+                }`}
             >
               <span className="flex items-center gap-3">
                 <Flame className={`w-5 h-5 ${activeLayer !== "none" ? 'text-red-500 animate-pulse' : 'text-white/40'}`} />
-                {activeLayer === "none" ? "Küresel Etki Haritaları" : 
-                 activeLayer === "aurora" ? "Harita: Aurora Ovali" : 
-                 activeLayer === "sep" ? "Harita: SEP Radyasyonu" : 
-                 "Harita: GIC Elektrik Ağı"}
+                {activeLayer === "none" ? "Küresel Etki Haritaları" :
+                  activeLayer === "aurora" ? "Harita: Aurora Ovali" :
+                    activeLayer === "sep" ? "Harita: SEP Radyasyonu" :
+                      "Harita: GIC Elektrik Ağı"}
               </span>
               <div className="text-white/50 text-xs">
                 {isLayerMenuOpen ? '▲' : '▼'}
@@ -509,20 +495,20 @@ export default function AppInterface() {
             {isLayerMenuOpen && (
               <div className="absolute bottom-full left-0 w-full mb-2 bg-black/95 backdrop-blur-3xl border border-white/10 rounded-2xl overflow-hidden shadow-[0_-10px_40px_rgba(0,0,0,0.5)] z-50 flex flex-col">
                 <button onClick={() => { setActiveLayer("none"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all ${activeLayer === "none" ? "bg-white/10 text-white" : "text-white/50 hover:bg-white/5 hover:text-white"}`}>
-                   Katmanı Kapat
+                  Katmanı Kapat
                 </button>
                 <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-white/10 to-transparent" />
                 <button onClick={() => { setActiveLayer("aurora"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all flex flex-col gap-1 group ${activeLayer === "aurora" ? "bg-[#00ffcc]/10 text-[#00ffcc]" : "text-white/60 hover:bg-[#00ffcc]/5 hover:text-[#00ffcc]/80"}`}>
-                   1. Aurora Borealis 
-                   <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Kutup Halkası Şiddet Haritası</span>
+                  1. Aurora Borealis
+                  <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Kutup Halkası Şiddet Haritası</span>
                 </button>
                 <button onClick={() => { setActiveLayer("sep"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all flex flex-col gap-1 group ${activeLayer === "sep" ? "bg-red-500/10 text-red-500" : "text-white/60 hover:bg-red-500/5 hover:text-red-500/80"}`}>
-                   2. SEP Radyasyonu 
-                   <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Uzay İstasyonu & Atmosferik İyonize Alan</span>
+                  2. SEP Radyasyonu
+                  <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Uzay İstasyonu & Atmosferik İyonize Alan</span>
                 </button>
                 <button onClick={() => { setActiveLayer("gic"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all flex flex-col gap-1 group ${activeLayer === "gic" ? "bg-orange-500/10 text-orange-500" : "text-white/60 hover:bg-orange-500/5 hover:text-orange-500/80"}`}>
-                   3. GIC Elektrik Akımı 
-                   <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Kıtalar Arası Enerji Şebekesi Risk Alanı</span>
+                  3. GIC Elektrik Akımı
+                  <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Kıtalar Arası Enerji Şebekesi Risk Alanı</span>
                 </button>
               </div>
             )}
@@ -536,29 +522,29 @@ export default function AppInterface() {
           <div className="flex-shrink-0 bg-black/40 backdrop-blur-3xl border border-[#0a84ff]/30 p-5 rounded-3xl shadow-[0_0_20px_rgba(10,132,255,0.15)] relative overflow-hidden group">
             <div className="absolute top-[-30px] right-[-30px] w-[100px] h-[100px] bg-[#0a84ff]/20 blur-3xl rounded-full z-0 pointer-events-none" />
             <h2 className="text-[#0a84ff]/80 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 relative z-10 mb-2">
-               <Activity className="w-3 h-3 text-[#0a84ff]" /> Canlı Patlama (CME) Riski
+              <Activity className="w-3 h-3 text-[#0a84ff]" /> Canlı Patlama (CME) Riski
             </h2>
             <div className="relative z-10 flex flex-col gap-1 mt-2 border-t border-[#0a84ff]/10 pt-3">
-               <span className="text-white/50 text-[10px] uppercase font-bold block flex items-center gap-2">
-                 Tüm Zamanlar Evrimi ({cmePrediction?.totalDays ?? '?'} Gün)
-               </span>
-               <div className="flex items-end gap-3 mt-1">
-                 <span className={`text-4xl font-light tracking-widest font-mono ${(cmePrediction?.probability ?? 0) >= 50 ? 'text-red-400' : 'text-[#0a84ff]'}`}>
-                   %{cmePrediction?.probability ?? '?'}
-                 </span>
-                 <div className="flex flex-col border-l border-white/10 pl-3 pb-1 gap-1">
-                   <span className="text-[10px] text-white/50 font-mono tracking-widest uppercase mb-1">
-                     Trend: {cmePrediction?.trendStr || 'Hesaplanıyor...'}
-                   </span>
-                 </div>
-               </div>
+              <span className="text-white/50 text-[10px] uppercase font-bold block flex items-center gap-2">
+                Tüm Zamanlar Evrimi ({cmePrediction?.totalDays ?? '?'} Gün)
+              </span>
+              <div className="flex items-end gap-3 mt-1">
+                <span className={`text-4xl font-light tracking-widest font-mono ${(cmePrediction?.probability ?? 0) >= 50 ? 'text-red-400' : 'text-[#0a84ff]'}`}>
+                  %{cmePrediction?.probability ?? '?'}
+                </span>
+                <div className="flex flex-col border-l border-white/10 pl-3 pb-1 gap-1">
+                  <span className="text-[10px] text-white/50 font-mono tracking-widest uppercase mb-1">
+                    Trend: {cmePrediction?.trendStr || 'Hesaplanıyor...'}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
-          
+
           {/* Tarih Seçici (Takvim) */}
           <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
             <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 mb-4 border-b border-white/10 pb-3">
-               <Activity className="w-3 h-3 text-purple-400" /> Tarih Seçici — NOAA SRS Arşivi
+              <Activity className="w-3 h-3 text-purple-400" /> Tarih Seçici — NOAA SRS Arşivi
             </h2>
             <select
               value={selectedDate}
@@ -574,68 +560,96 @@ export default function AppInterface() {
             </span>
           </div>
 
+          {/* Saat Seçici (Gün / Gece Dinamik Terminatör) */}
+          <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
+            <h2 className="text-[#0a84ff]/80 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 mb-4 border-b border-white/10 pb-3">
+              <Sun className="w-3 h-3 text-[#0a84ff]" /> Küresel Zaman Sensörü (UTC)
+            </h2>
+            <div className="flex flex-col gap-3 mt-1">
+              <div className="flex justify-between items-center px-1">
+                <span className="text-[10px] text-white/40 font-mono">00:00</span>
+                <span className="text-3xl font-light tracking-widest font-mono text-white">
+                  {currentHour.toString().padStart(2, '0')}<span className="text-xl text-white/40">:00</span>
+                </span>
+                <span className="text-[10px] text-white/40 font-mono">23:00</span>
+              </div>
+              
+              <input 
+                type="range" 
+                min="0" max="23" step="1"
+                value={currentHour} 
+                onChange={(e) => setCurrentHour(parseInt(e.target.value))}
+                className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer border border-white/5"
+                style={{ accentColor: '#0a84ff' }}
+              />
+              <span className="text-[9px] text-center text-white/30 font-mono mt-1 w-full block uppercase tracking-widest leading-relaxed">
+                Radyasyon Asimetrisi ve Işık-Gölge çizgisini etkiler
+              </span>
+            </div>
+          </div>
+
           {/* Güneş Sensörleri Widget */}
           <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
             <div className="absolute top-[-50px] right-[-50px] w-[150px] h-[150px] bg-orange-600/20 blur-3xl rounded-full z-0 pointer-events-none" />
-            
+
             <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 relative z-10 mb-6 border-b border-white/10 pb-3">
-               <Sun className="w-3 h-3 text-orange-400" /> Merkezi Yıldız Sensörleri — {srsDate}
+              <Sun className="w-3 h-3 text-orange-400" /> Merkezi Yıldız Sensörleri — {srsDate}
             </h2>
 
             <div className="relative z-10 flex flex-col gap-6">
-               
-               {/* Leke Sayısı + Alan */}
-               <div className="bg-white/5 rounded-2xl p-4 border border-white/5">
-                 <span className="text-white/40 text-[10px] uppercase font-bold block mb-1">
-                   Güneş Leke Durumu (NN Toplamı)
-                 </span>
-                 <div className="flex items-center gap-3">
-                   <div className="flex -space-x-2">
-                      <div className="w-8 h-8 rounded-full bg-orange-900/50 border border-orange-500/30 flex items-center justify-center shadow-[0_0_10px_rgba(249,115,22,0.5)]" />
-                      <div className="w-8 h-8 rounded-full bg-orange-800/30 border border-orange-500/10 flex items-center justify-center backdrop-blur-sm" />
-                   </div>
-                   <div className="flex flex-col">
-                     <span className="text-xl font-light text-white tracking-widest">{solarSummary?.totalSpots ?? 0} <span className="text-sm text-white/50">Leke</span></span>
-                     <span className="text-[10px] text-white/40 uppercase font-mono tracking-widest">
-                       Alan: {solarSummary?.totalArea ?? 0} µH · {solarSummary?.regionCount ?? 0} Bölge
-                     </span>
-                   </div>
-                 </div>
-               </div>
 
-               {/* SSRI */}
-               <div className="flex flex-col gap-1">
-                 <span className="text-white/40 text-[10px] uppercase font-bold block">Sentetik Risk İndeksi (SSRI)</span>
-                 <div className="flex items-end gap-2">
-                   <p className={`text-4xl font-light tracking-tight ${solarSummary?.riskColor || 'text-white'}`}>{solarSummary?.threatScore ?? 0}</p>
-                   <span className="text-[10px] font-mono text-white/50 uppercase tracking-widest mb-2">{solarSummary?.riskLevel || 'Hesap.'}</span>
-                 </div>
-                 <span className="text-[10px] font-mono text-orange-300/60 mt-1 uppercase tracking-widest leading-relaxed">
-                    Max Manyetik Sınıf: <strong className="text-orange-400">{solarSummary?.highestMagClass || '?'}</strong>
-                 </span>
+              {/* Leke Sayısı + Alan */}
+              <div className="bg-white/5 rounded-2xl p-4 border border-white/5">
+                <span className="text-white/40 text-[10px] uppercase font-bold block mb-1">
+                  Güneş Leke Durumu (NN Toplamı)
+                </span>
+                <div className="flex items-center gap-3">
+                  <div className="flex -space-x-2">
+                    <div className="w-8 h-8 rounded-full bg-orange-900/50 border border-orange-500/30 flex items-center justify-center shadow-[0_0_10px_rgba(249,115,22,0.5)]" />
+                    <div className="w-8 h-8 rounded-full bg-orange-800/30 border border-orange-500/10 flex items-center justify-center backdrop-blur-sm" />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-xl font-light text-white tracking-widest">{solarSummary?.totalSpots ?? 0} <span className="text-sm text-white/50">Leke</span></span>
+                    <span className="text-[10px] text-white/40 uppercase font-mono tracking-widest">
+                      Alan: {solarSummary?.totalArea ?? 0} µH · {solarSummary?.regionCount ?? 0} Bölge
+                    </span>
+                  </div>
                 </div>
-               
-               <div className="h-[1px] w-full bg-gradient-to-r from-white/20 to-transparent" />
+              </div>
 
-               {/* KP İNDEKS SENSÖRÜ */}
-               <div className="flex flex-col gap-1">
-                 <span className="text-white/40 text-[10px] uppercase font-bold block">Jeomanyetik Aktivite (Kp)</span>
-                 <div className="flex items-end gap-2">
-                   <p className={`text-4xl font-light tracking-tight ${systemSafety === 'Critical' ? 'text-red-500' : systemSafety === 'Warning' ? 'text-orange-400' : 'text-[#0a84ff]'}`}>
-                     {currentKp?.toFixed(1) || '0.0'}
-                   </p>
-                   <span className="text-[10px] font-mono text-white/50 uppercase tracking-widest mb-2">
-                     {currentKp === 0 ? 'Veri Yok' : systemSafety}
-                   </span>
-                 </div>
-                 <span className="text-[10px] font-mono text-[#0a84ff]/60 mt-1 uppercase tracking-widest leading-relaxed">
-                   API Durumu: {currentKp === 0 ? 'Geçmiş Kp Arşiv Dışında' : 'Senkronize'}
-                 </span>
-               </div>
-               
+              {/* SSRI */}
+              <div className="flex flex-col gap-1">
+                <span className="text-white/40 text-[10px] uppercase font-bold block">Sentetik Risk İndeksi (SSRI)</span>
+                <div className="flex items-end gap-2">
+                  <p className={`text-4xl font-light tracking-tight ${solarSummary?.riskColor || 'text-white'}`}>{solarSummary?.threatScore ?? 0}</p>
+                  <span className="text-[10px] font-mono text-white/50 uppercase tracking-widest mb-2">{solarSummary?.riskLevel || 'Hesap.'}</span>
+                </div>
+                <span className="text-[10px] font-mono text-orange-300/60 mt-1 uppercase tracking-widest leading-relaxed">
+                  Max Manyetik Sınıf: <strong className="text-orange-400">{solarSummary?.highestMagClass || '?'}</strong>
+                </span>
+              </div>
+
+              <div className="h-[1px] w-full bg-gradient-to-r from-white/20 to-transparent" />
+
+              {/* KP İNDEKS SENSÖRÜ */}
+              <div className="flex flex-col gap-1">
+                <span className="text-white/40 text-[10px] uppercase font-bold block">Jeomanyetik Aktivite (Kp)</span>
+                <div className="flex items-end gap-2">
+                  <p className={`text-4xl font-light tracking-tight ${systemSafety === 'Critical' ? 'text-red-500' : systemSafety === 'Warning' ? 'text-orange-400' : 'text-[#0a84ff]'}`}>
+                    {currentKp?.toFixed(1) || '0.0'}
+                  </p>
+                  <span className="text-[10px] font-mono text-white/50 uppercase tracking-widest mb-2">
+                    {currentKp === 0 ? 'Veri Yok' : systemSafety}
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono text-[#0a84ff]/60 mt-1 uppercase tracking-widest leading-relaxed">
+                  API Durumu: {currentKp === 0 ? 'Geçmiş Kp Arşiv Dışında' : 'Senkronize'}
+                </span>
+              </div>
+
             </div>
           </div>
-          
+
         </div>
 
       </div>
