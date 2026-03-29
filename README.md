@@ -1,12 +1,12 @@
-# HELIOS: Uzay Havası Erken Uyarı ve Analiz Ağı
+# BatSolar: Uzay Havası Erken Uyarı ve Analiz Ağı
 
-**HELIOS**, Güneş patlamaları, jeomanyetik fırtınalar ve radyasyon olaylarını gerçek zamanlı olarak Dünya haritası üzerinde modelleyen profesyonel, web tabanlı bir "Uzay Hava Durumu (Space Weather)" izleme ve analiz ekranıdır.
+**BatSolar**, Güneş patlamaları, jeomanyetik fırtınalar ve radyasyon olaylarını gerçek zamanlı olarak Dünya haritası üzerinde modelleyen profesyonel, web tabanlı bir "Uzay Hava Durumu (Space Weather)" izleme ve analiz ekranıdır.
 
 Fütüristik bir **Cyberpunk HUD (Head-Up Display)** konseptiyle tasarlanan sistem; tamamen bilimsel NASA ve NOAA verilerini temel alarak çalışır. Olası felaket senaryolarını, kurgusal ama gerçeğe yakın bir **Sentetik Risk İndeksi (SSRI)** algoritması ve entegre GPU tabanlı WebGL Isı Haritaları (Heatmap) aracılığıyla görselleştirir.
 
 ---
 
-## 🚀 Öne Çıkan Özellikler
+## Öne Çıkan Özellikler
 
 ### 1. 3D İnteraktif Dünya ve Manyetik Kutuplar
 - **WebGL Motoru:** `react-globe.gl` ve Three.js altyapısıyla desteklenen pürüzsüz 3D dünya deneyimi.
@@ -35,13 +35,13 @@ GPU üzerinden anlık hesaplanan *Kernel Density Estimation* (Çekirdek Yoğunlu
 
 ---
 
-## 💻 Mimari ve Tasarım Dil
+## Mimari ve Tasarım Dil
 
 Sistem, bir gözlem evindeki ana izleme ekranı hissini verebilmesi için tasarlandı:
 - **Mobil Uyumluluk:** Responsive Tailwind CSS mimarisi sayesinde dev bilgisayar monitörlerinde yatay asılı "Glassmorphism" paneller halinde dururken; cep telefonlarında dikey formda mükemmel bir şekilde dizilir. Mobilde, Dünya'yı serbestçe çevirebilmeniz için paneller arası özel şeffaf interaktif dokunmatik alanlar bırakılmıştır.
 - **Teknoloji Yığını:** Next.js (React), TailwindCSS, Three.js, Date-fns, Axios, ve Lucide Icons.
 
-## ⚙️ Kurulum ve Çalıştırma
+## Kurulum ve Çalıştırma
 
 Proje standart bir Next.js uygulamasıdır:
 

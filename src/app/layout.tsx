@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'BatTech Güneş Fırtınaları Erken Uyarı Ağı',
-  description: 'NASA Space Apps seviyesi Güneş Fırtınası Takip Sistemi',
+  title: 'BatSolar - Batsoft Uzay Havası Erken Uyarı Ağı',
+  description: 'Batsoft Takımı Uzay Havası Fırtına Takip Sistemi (BatSolar)',
 };
 
 export default function RootLayout({
