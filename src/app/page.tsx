@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import axios from "axios";
 import { format, subDays } from "date-fns";
 import {
-  Search, Navigation, Activity, Sun, AlertTriangle, ShieldCheck, Info, Flame, Cpu
+  Search, Navigation, Activity, Sun, AlertTriangle, ShieldCheck, Info, Flame, Cpu, Calendar
 } from "lucide-react";
 const ThreeGlobeComponent = dynamic(() => import("../components/ThreeGlobeComponent"), { ssr: false });
 
@@ -25,6 +25,7 @@ export default function AppInterface() {
   const [currentHour, setCurrentHour] = useState<number>(new Date().getUTCHours());
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
+  const [isActionPlanOpen, setIsActionPlanOpen] = useState(false);
 
   const [kpCache, setKpCache] = useState<any[]>([]);
   const [allRegionsCache, setAllRegionsCache] = useState<any[]>([]);
@@ -389,9 +390,9 @@ export default function AppInterface() {
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden font-sans antialiased text-white selection:bg-green-500/30">
-
-      {}
+    <div className="relative w-screen h-screen overflow-hidden font-sans antialiased text-white selection:bg-cyan-500/30">
+      
+      {/* 1. LAYER: 3D Globe Background */}
       <div className="absolute inset-0 z-0">
         <ThreeGlobeComponent
           center={mapCenter}
@@ -409,404 +410,347 @@ export default function AppInterface() {
         />
       </div>
 
-      {}
-      <div className="absolute inset-0 pointer-events-none z-10 flex flex-col md:flex-row justify-between p-4 md:p-8 gap-6 h-full">
-
-        {}
-        <div className="pointer-events-auto flex flex-col gap-6 w-full md:w-[380px] h-max max-h-full">
-
-          {}
-          <div className="bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl flex flex-col gap-4 group hover:bg-black/40 transition-all duration-500">
-            <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2">
-              <Navigation className="w-3 h-3" /> Yörünge Hedefleme Kiti
+      {/* 2. LAYER: HUD UI Overall Container */}
+      <div className="absolute inset-0 pointer-events-none z-10 p-4 md:p-6 lg:p-8 flex justify-between">
+        
+        {/* --- SOL TARAFI: Araştırma, Zaman, Simülatör, Katman --- */}
+        <div className="pointer-events-auto flex flex-col gap-4 w-[260px] lg:w-[280px] xl:w-[320px] max-h-full overflow-y-auto custom-scrollbar pr-2 pb-6">
+          
+          {/* HARİTA SEÇ: Yörünge Hedefleme Kiti */}
+          <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-4 shadow-xl">
+            <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center gap-2">
+              <Navigation className="w-3 h-3 text-white/40" /> Harita Seç: {activeLayer === 'none' ? 'Yok' : activeLayer === 'aurora' ? 'Aurora Ovali' : activeLayer === 'sep' ? 'SEP Radyasyonu' : 'GIC'}
             </h2>
-
+            
             <div className="relative z-50">
               <form onSubmit={handleSearch} className="relative flex items-center">
-                <Search className="absolute left-4 w-4 h-4 text-white/50" />
+                <Search className="absolute left-3 w-3 h-3 text-white/50" />
                 <input
                   type="text"
-                  placeholder="Gezegen yüzeyinde arama yap..."
+                  placeholder="Gezegen yüzeyinde arama..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all font-light placeholder:text-white/30 text-white"
+                  className="w-full bg-transparent border border-white/20 rounded-xl py-2 pl-9 pr-12 text-xs focus:outline-none focus:border-[#0a84ff]/50 transition-all text-white placeholder:text-white/30 font-mono tracking-widest"
                 />
-                <button type="submit" disabled={geoLoading || isSearching} className="absolute right-2 px-3 py-1 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-medium backdrop-blur-md transition-all flex items-center justify-center">
-                  {(geoLoading || isSearching) ? <div className="w-3 h-3 border-2 border-white/50 border-t-white rounded-full animate-spin" /> : "Bul"}
+                <button type="submit" disabled={geoLoading || isSearching} className="absolute right-1 px-3 py-1 bg-white/10 hover:bg-white/20 text-white rounded-lg text-[9px] font-bold tracking-widest transition-all">
+                  {(geoLoading || isSearching) ? <div className="w-2 h-2 border border-white border-t-transparent rounded-full animate-spin" /> : "Bul"}
                 </button>
               </form>
-
-              {}
+              
               {suggestions.length > 0 && (
-                <div className="absolute top-full left-0 mt-2 w-full bg-black/90 backdrop-blur-3xl shadow-[0_10px_40px_rgba(0,0,0,0.8)] border border-white/10 rounded-2xl overflow-hidden flex flex-col max-h-[250px] overflow-y-auto custom-scrollbar">
+                <div className="absolute top-full left-0 mt-2 w-full bg-black/95 backdrop-blur-3xl border border-white/10 rounded-xl overflow-hidden flex flex-col max-h-[150px] overflow-y-auto custom-scrollbar">
                   {suggestions.map((s, idx) => (
                     <div
                       key={idx}
                       onClick={() => selectLocation(s)}
-                      className="px-4 py-3 cursor-pointer transition-all border-b border-white/5 last:border-0 hover:bg-[#0a84ff]/20 flex flex-col group"
+                      className="px-3 py-2 cursor-pointer border-b border-white/5 last:border-0 hover:bg-[#0a84ff]/20 flex flex-col group"
                     >
-                      <span className="text-[11px] font-bold text-white group-hover:text-[#0a84ff] transition-colors">{s.display_name.split(',')[0]}</span>
-                      <span className="text-[9px] text-white/40 uppercase mt-0.5 max-w-full truncate">{s.display_name}</span>
+                      <span className="text-[10px] font-bold text-white group-hover:text-[#0a84ff]">{s.display_name.split(',')[0]}</span>
                     </div>
                   ))}
                 </div>
               )}
             </div>
 
-            <div className="flex gap-3">
-              <div className="flex-1 bg-white/5 border border-white/10 rounded-2xl p-3 flex flex-col">
-                <span className="text-white/30 text-[9px] uppercase font-bold mb-1">Enlem (X)</span>
+            <div className="flex gap-2">
+              <div className="flex-1 bg-transparent border border-white/10 rounded-xl p-2 flex flex-col items-start">
+                <span className="text-[#0a84ff]/50 text-[8px] uppercase font-bold mb-0.5 tracking-widest">Enlem (X)</span>
                 <input
                   type="number" step="any"
                   value={mapCenter[0]}
                   onChange={(e) => setMapCenter([parseFloat(e.target.value) || 0, mapCenter[1]])}
-                  className="bg-transparent text-sm w-full outline-none font-mono text-white tracking-widest"
+                  className="bg-transparent text-xs w-full outline-none font-mono text-white tracking-widest bg-black/20 px-1 py-0.5 rounded"
                 />
               </div>
-              <div className="flex-1 bg-white/5 border border-white/10 rounded-2xl p-3 flex flex-col">
-                <span className="text-white/30 text-[9px] uppercase font-bold mb-1">Boylam (Y)</span>
+              <div className="flex-1 bg-transparent border border-white/10 rounded-xl p-2 flex flex-col items-start">
+                <span className="text-[#0a84ff]/50 text-[8px] uppercase font-bold mb-0.5 tracking-widest">Boylam (Y)</span>
                 <input
                   type="number" step="any"
                   value={mapCenter[1]}
                   onChange={(e) => setMapCenter([mapCenter[0], parseFloat(e.target.value) || 0])}
-                  className="bg-transparent text-sm w-full outline-none font-mono text-white tracking-widest"
+                  className="bg-transparent text-xs w-full outline-none font-mono text-white tracking-widest bg-black/20 px-1 py-0.5 rounded"
                 />
               </div>
             </div>
           </div>
 
-          {}
-          <div className={`bg-black/30 backdrop-blur-2xl border ${regionalRiskData ? regionalRiskData.borderColor : 'border-white/10'} p-5 rounded-3xl shadow-2xl flex flex-col gap-3 transition-colors duration-500`}>
-            <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center justify-between">
-              <span className="flex items-center gap-2"><ShieldCheck className="w-3 h-3" /> Bölgesel Etki Analizi</span>
-              {regionalRiskData && (
-                <span className={`px-2 py-0.5 rounded-full text-[8px] border font-bold ${regionalRiskData.borderColor} ${regionalRiskData.bgColor} ${regionalRiskData.color}`}>
-                  RİSK: {regionalRiskData.level}
-                </span>
-              )}
+          {/* TARİH SEÇİCİ */}
+          <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-4 shadow-xl">
+            <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center gap-2">
+              <Calendar className="w-3 h-3 text-white/40" /> Tarih Seçici
             </h2>
-
-            {activeLayer === "none" ? (
-              <p className="text-[10px] text-white/30 uppercase tracking-widest leading-relaxed mt-2 text-center">
-                Analizi Görmek İçin Harita Katmanı Seçiniz
-              </p>
-            ) : regionalRiskData?.level === "Normal" ? (
-              <p className="text-[10px] text-green-400/70 uppercase tracking-widest leading-relaxed mt-2 text-center flex flex-col items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-green-500/50" />
-                Sistematik Tehdit Yok.<br />
-                <span className="text-[8px] text-white/30">(Hedef lokasyon, risk bandının dışında veya güvenli enlemde)</span>
-              </p>
-            ) : (
-              <div className="flex flex-col gap-4 mt-2 max-h-[220px] overflow-y-auto custom-scrollbar pr-2 mr-[-4px]">
-                
-                {regionalRiskData?.threats && regionalRiskData.threats.length > 0 && (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-[10px] text-red-400/80 uppercase font-bold tracking-widest flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3" /> Olası Altyapı Etkileri
-                    </p>
-                    <ul className="flex flex-col gap-2 bg-red-500/5 rounded-xl p-3 border border-red-500/10">
-                      {regionalRiskData.threats.map((t, i) => (
-                        <li key={`threat-${i}`} className="flex gap-2 text-xs text-white/70 leading-relaxed font-light">
-                          <span className="text-red-500/50 mt-0.5">•</span>
-                          {t}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {regionalRiskData?.actions && regionalRiskData.actions.length > 0 && (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-[10px] text-[#0a84ff]/80 uppercase font-bold tracking-widest flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3" /> Önerilen Aksiyon Planı
-                    </p>
-                    <ul className="flex flex-col gap-2 bg-[#0a84ff]/5 rounded-xl p-3 border border-[#0a84ff]/10">
-                      {regionalRiskData.actions.map((a, i) => (
-                        <li key={`action-${i}`} className="flex gap-2 text-xs text-white/70 leading-relaxed font-light">
-                          <span className="text-[#0a84ff]/50 mt-0.5">▪</span>
-                          {a}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {}
-          <div className="bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl flex flex-col gap-4 group hover:bg-black/40 transition-all duration-500 relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-32 h-32 bg-purple-600/10 blur-3xl rounded-full z-0 pointer-events-none" />
-
-            <div className="relative z-10 flex justify-between items-start">
-              <div className="flex flex-col gap-1">
-                <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2">
-                  <Cpu className="w-3 h-3 text-purple-400" /> Manyetik Simülatör (GSM)
-                </h2>
-              </div>
-              <span className={`text-[9px] font-mono px-2 py-0.5 rounded border uppercase tracking-wider ${simulatedKp >= 7 ? 'bg-red-500/20 text-red-500 border-red-500/30' : simulatedKp >= 5 ? 'bg-orange-500/20 text-orange-400 border-orange-500/30' : 'bg-[#0a84ff]/20 text-[#0a84ff] border-[#0a84ff]/30'}`}>
-                SİMÜLE Kp Etkisi
-              </span>
-            </div>
-
-            <div className="relative z-10 flex items-end gap-3 border-b border-white/5 pb-4 mt-1">
-              <div className="flex flex-col">
-                <span className="text-[10px] text-white/50 uppercase font-mono tracking-widest">Tahmini Kp İndeksi</span>
-                <span className="text-5xl font-light tracking-tight font-mono text-white">{simulatedKp.toFixed(1)}</span>
-              </div>
-              <div className="flex flex-col pb-1 ml-auto text-right">
-                <span className="text-[9px] text-white/40 uppercase font-bold">Tahmini Fırtına Şiddeti</span>
-                <span className={`text-sm font-bold tracking-wider uppercase ${simulatedKp >= 8 ? 'text-purple-400' : simulatedKp >= 6 ? 'text-red-400' : simulatedKp >= 4 ? 'text-orange-400' : 'text-[#0a84ff]'}`}>
-                  {simulatedKp >= 8.5 ? 'G5 (Ekstrem Fırtına)' :
-                    simulatedKp >= 7.5 ? 'G4 (Şiddetli Fırtına)' :
-                      simulatedKp >= 6.0 ? 'G3 (Güçlü Fırtına)' :
-                        simulatedKp >= 4.5 ? 'G2 (Orta Fırtına)' :
-                          simulatedKp >= 3.0 ? 'G1 (Minör Fırtına)' : 'G0 (Stabil Rüzgar)'}
-                </span>
-              </div>
-            </div>
-
-            <div className="relative z-10 flex flex-col gap-5 mt-2">
-              {}
-              <div className="flex flex-col gap-4">
-                {}
-                <div className="flex flex-col gap-2">
-                  <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
-                    <span>B<sub className="-ml-0.5">x</sub></span> <span>{simBx} nT</span>
-                  </div>
-                  <input type="range" min="-30" max="30" step="1" value={simBx} onChange={(e) => setSimBx(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
-                </div>
-
-                {}
-                <div className="flex flex-col gap-2">
-                  <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
-                    <span>B<sub className="-ml-0.5">y</sub></span> <span>{simBy} nT</span>
-                  </div>
-                  <input type="range" min="-30" max="30" step="1" value={simBy} onChange={(e) => setSimBy(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
-                </div>
-
-                {}
-                <div className="flex flex-col gap-2 mt-2">
-                  <div className="flex justify-between items-center text-[9px] font-bold text-white/50 mb-1">
-                    <span>B<sub className="text-[8px] -ml-1">z</sub></span>
-                    <span>{simBz} nT</span>
-                  </div>
-                  <input type="range" min="-50" max="50" step="1" value={simBz} onChange={(e) => setSimBz(parseInt(e.target.value))} className="w-full h-1 bg-white/10 shadow-[0_0_10px_rgba(255,255,255,0.1)] rounded-lg appearance-none cursor-pointer" />
-                </div>
-              </div>
-
-              {}
-              <div className="flex flex-col gap-2 mt-2">
-                <span className="text-[9px] font-bold text-white/50 uppercase tracking-widest">CME Sarmal Yönü (Helicity)</span>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setSimHelicity("CW")}
-                    className={`flex-1 py-2 rounded-xl text-[10px] font-bold uppercase tracking-widest border transition-all duration-300 ${simHelicity === "CW"
-                      ? "bg-purple-500/20 border-purple-500/50 text-purple-300 shadow-[0_0_15px_rgba(168,85,247,0.3)]"
-                      : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10"
-                      }`}
-                  >
-                    ↻ Saat Yönü
-                  </button>
-                  <button
-                    onClick={() => setSimHelicity("CCW")}
-                    className={`flex-1 py-2 rounded-xl text-[10px] font-bold uppercase tracking-widest border transition-all duration-300 ${simHelicity === "CCW"
-                      ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.3)]"
-                      : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10"
-                      }`}
-                  >
-                    ↺ Ters Yön
-                  </button>
-                </div>
-              </div>
-
-            </div>
-          </div>
-
-          {}
-          <div className="relative w-full">
-            <button
-              onClick={() => setIsLayerMenuOpen(!isLayerMenuOpen)}
-              className={`w-full backdrop-blur-2xl border p-4 rounded-2xl flex items-center justify-between transition-all duration-300 font-medium ${activeLayer !== "none"
-                ? 'bg-[#0a84ff]/20 border-[#0a84ff]/50 shadow-[0_0_20px_rgba(10,132,255,0.3)] text-white'
-                : 'bg-black/30 border-white/10 text-white/70 hover:bg-black/50 hover:text-white'
-                }`}
-            >
-              <span className="flex items-center gap-3">
-                <Flame className={`w-5 h-5 ${activeLayer !== "none" ? 'text-red-500 animate-pulse' : 'text-white/40'}`} />
-                {activeLayer === "none" ? "Küresel Etki Haritaları" :
-                  activeLayer === "aurora" ? "Harita: Aurora Ovali" :
-                    activeLayer === "sep" ? "Harita: SEP Radyasyonu" :
-                      "Harita: GIC Elektrik Ağı"}
-              </span>
-              <div className="text-white/50 text-xs">
-                {isLayerMenuOpen ? '▲' : '▼'}
-              </div>
-            </button>
-
-            {}
-            {isLayerMenuOpen && (
-              <div className="absolute bottom-full left-0 w-full mb-2 bg-black/95 backdrop-blur-3xl border border-white/10 rounded-2xl overflow-hidden shadow-[0_-10px_40px_rgba(0,0,0,0.5)] z-50 flex flex-col">
-                <button onClick={() => { setActiveLayer("none"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all ${activeLayer === "none" ? "bg-white/10 text-white" : "text-white/50 hover:bg-white/5 hover:text-white"}`}>
-                  Katmanı Kapat
-                </button>
-                <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-                <button onClick={() => { setActiveLayer("aurora"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all flex flex-col gap-1 group ${activeLayer === "aurora" ? "bg-[#00ffcc]/10 text-[#00ffcc]" : "text-white/60 hover:bg-[#00ffcc]/5 hover:text-[#00ffcc]/80"}`}>
-                  1. Aurora Borealis
-                  <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Kutup Halkası Şiddet Haritası</span>
-                </button>
-                <button onClick={() => { setActiveLayer("sep"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all flex flex-col gap-1 group ${activeLayer === "sep" ? "bg-red-500/10 text-red-500" : "text-white/60 hover:bg-red-500/5 hover:text-red-500/80"}`}>
-                  2. SEP Radyasyonu
-                  <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Uzay İstasyonu & Atmosferik İyonize Alan</span>
-                </button>
-                <button onClick={() => { setActiveLayer("gic"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all flex flex-col gap-1 group ${activeLayer === "gic" ? "bg-orange-500/10 text-orange-500" : "text-white/60 hover:bg-orange-500/5 hover:text-orange-500/80"}`}>
-                  3. GIC Elektrik Akımı
-                  <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Kıtalar Arası Enerji Şebekesi Risk Alanı</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {}
-        <div className="pointer-events-auto flex flex-col gap-4 w-full md:w-[380px] max-h-full overflow-y-auto custom-scrollbar">
-
-          {}
-          <div className="flex-shrink-0 bg-black/40 backdrop-blur-3xl border border-[#0a84ff]/30 p-5 rounded-3xl shadow-[0_0_20px_rgba(10,132,255,0.15)] relative overflow-hidden group">
-            <div className="absolute top-[-30px] right-[-30px] w-[100px] h-[100px] bg-[#0a84ff]/20 blur-3xl rounded-full z-0 pointer-events-none" />
-            <h2 className="text-[#0a84ff]/80 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 relative z-10 mb-2">
-              <Activity className="w-3 h-3 text-[#0a84ff]" /> Canlı Patlama (CME) Riski
-            </h2>
-            <div className="relative z-10 flex flex-col gap-1 mt-2 border-t border-[#0a84ff]/10 pt-3">
-              <span className="text-white/50 text-[10px] uppercase font-bold block flex items-center gap-2">
-                Tüm Zamanlar Evrimi ({cmePrediction?.totalDays ?? '?'} Gün)
-              </span>
-              <div className="flex items-end gap-3 mt-1">
-                <span className={`text-4xl font-light tracking-widest font-mono ${(cmePrediction?.probability ?? 0) >= 50 ? 'text-red-400' : 'text-[#0a84ff]'}`}>
-                  %{cmePrediction?.probability ?? '?'}
-                </span>
-                <div className="flex flex-col border-l border-white/10 pl-3 pb-1 gap-1">
-                  <span className="text-[10px] text-white/50 font-mono tracking-widest uppercase mb-1">
-                    Trend: {cmePrediction?.trendStr || 'Hesaplanıyor...'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {}
-          <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
-            <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 mb-4 border-b border-white/10 pb-3">
-              <Activity className="w-3 h-3 text-purple-400" /> Tarih Seçici — NOAA SRS Arşivi
-            </h2>
+            
             <select
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="w-full bg-white/5 border border-white/10 rounded-2xl py-3 px-4 text-sm text-white font-mono focus:outline-none focus:ring-2 focus:ring-purple-500/50 transition-all cursor-pointer [color-scheme:dark] appearance-none"
+              className="w-full bg-transparent border border-white/20 rounded-xl py-2 px-3 text-sm text-white font-mono focus:outline-none focus:border-[#00ffcc]/50 transition-all cursor-pointer [color-scheme:dark] appearance-none tracking-widest"
             >
               {availableDates.map((d) => (
                 <option key={d} value={d} className="bg-black text-white">{d}</option>
               ))}
             </select>
-            <span className="text-[9px] text-white/30 font-mono mt-2 block">
-              API'de {availableDates.length} gün mevcut ({availableDates[availableDates.length - 1] || '...'} → {availableDates[0] || '...'})
-            </span>
-          </div>
-
-          {}
-          <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
-            <h2 className="text-[#0a84ff]/80 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 mb-4 border-b border-white/10 pb-3">
-              <Sun className="w-3 h-3 text-[#0a84ff]" /> Küresel Zaman Sensörü (UTC)
-            </h2>
-            <div className="flex flex-col gap-3 mt-1">
-              <div className="flex justify-between items-center px-1">
-                <span className="text-[10px] text-white/40 font-mono">00:00</span>
-                <span className="text-3xl font-light tracking-widest font-mono text-white">
-                  {currentHour.toString().padStart(2, '0')}<span className="text-xl text-white/40">:00</span>
-                </span>
-                <span className="text-[10px] text-white/40 font-mono">23:00</span>
+            
+            <div className="flex flex-col gap-3 pt-4 border-t border-white/5">
+              <div className="flex justify-between items-center text-[10px] font-bold text-white/50 font-mono tracking-widest uppercase">
+                <span>Küresel Zaman Sensörü</span>
+                <span className="text-[#00ffcc] text-xs">{currentHour.toString().padStart(2, '0')}:00</span>
               </div>
-
               <input
                 type="range"
                 min="0" max="23" step="1"
                 value={currentHour}
                 onChange={(e) => setCurrentHour(parseInt(e.target.value))}
-                className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer border border-white/5"
-                style={{ accentColor: '#0a84ff' }}
+                className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer border border-white/5 mt-1"
+                style={{ accentColor: '#00ffcc' }}
               />
-              <span className="text-[9px] text-center text-white/30 font-mono mt-1 w-full block uppercase tracking-widest leading-relaxed">
-                Radyasyon Asimetrisi ve Işık-Gölge çizgisini etkiler
+            </div>
+          </div>
+
+          {/* MANYETİK SİMÜLATÖR */}
+          <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-4 shadow-xl">
+             <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center justify-between">
+                <span className="flex items-center gap-2"><Cpu className="w-3 h-3 text-white/40" /> Manyetik Simülatör (GSM)</span>
+                <span className="text-[8px] border border-red-500/20 bg-red-500/10 text-red-400 px-1 py-0.5 rounded">SİMÜLE Kp ETKİSİ</span>
+             </h2>
+
+             <div className="flex justify-between items-end pb-4 border-b border-white/5">
+               <div className="flex flex-col">
+                 <span className="text-[8px] text-white/50 uppercase tracking-[0.2em] mb-1">Tahmini Kp İndeksi</span>
+                 <span className="text-4xl font-light font-mono leading-none tracking-tight">{simulatedKp.toFixed(1)}</span>
+               </div>
+               <div className="flex flex-col text-right">
+                 <span className="text-[8px] text-white/40 uppercase tracking-[0.2em] mb-1">Bağlantılı Fırtına Şiddeti</span>
+                 <span className={`text-xs font-bold uppercase tracking-widest ${simulatedKp >= 8 ? 'text-purple-400' : simulatedKp >= 6 ? 'text-red-400' : simulatedKp >= 4 ? 'text-orange-400' : 'text-[#0a84ff]'}`}>
+                    {simulatedKp >= 8.5 ? 'G5 (EKSTREM)' : simulatedKp >= 7.5 ? 'G4 (ŞİDDETLİ)' : simulatedKp >= 6.0 ? 'G3 (GÜÇLÜ)' : simulatedKp >= 4.5 ? 'G2 (ORTA)' : simulatedKp >= 3.0 ? 'G1 (MİNÖR)' : 'G0 (STABİL)'}
+                 </span>
+               </div>
+             </div>
+
+             <div className="flex flex-col gap-4 mt-2">
+                <div className="flex flex-col gap-2">
+                  <div className="flex justify-between items-center text-[10px] font-bold text-white/50 font-mono"><span>Bx</span> <span className="text-[#0a84ff]">{simBx} nT</span></div>
+                  <input type="range" min="-30" max="30" step="1" value={simBx} onChange={(e) => setSimBx(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <div className="flex justify-between items-center text-[10px] font-bold text-white/50 font-mono"><span>By</span> <span className="text-[#0a84ff]">{simBy} nT</span></div>
+                  <input type="range" min="-30" max="30" step="1" value={simBy} onChange={(e) => setSimBy(parseInt(e.target.value))} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer" />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <div className="flex justify-between items-center text-[9px] font-bold text-white/50 font-mono"><span>Bz</span> <span className="text-red-400">{simBz} nT</span></div>
+                  <input type="range" min="-50" max="50" step="1" value={simBz} onChange={(e) => setSimBz(parseInt(e.target.value))} className="w-full h-1 bg-[#0a84ff]/20 rounded-lg appearance-none cursor-pointer" style={{accentColor: 'red'}} />
+                </div>
+             </div>
+             
+             <div className="flex flex-col gap-2 mt-2">
+                <span className="text-[9px] font-bold text-white/50 uppercase tracking-widest">CME Sarmal Yönü (Helicity)</span>
+                <div className="flex gap-2">
+                  <button onClick={() => setSimHelicity("CW")} className={`flex-1 py-2 rounded-lg text-[9px] font-bold uppercase tracking-widest border transition-all ${simHelicity === "CW" ? "bg-purple-500/20 border-purple-500/50 text-purple-300" : "bg-transparent border-white/10 text-white/40"}`}>↻ Saat Yönü</button>
+                  <button onClick={() => setSimHelicity("CCW")} className={`flex-1 py-2 rounded-lg text-[9px] font-bold uppercase tracking-widest border transition-all ${simHelicity === "CCW" ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-300" : "bg-transparent border-white/10 text-white/40"}`}>↺ Ters Yön</button>
+                </div>
+             </div>
+          </div>
+
+          <div className="flex-1 min-h-[10px]"></div>
+
+          {/* HARİTA YÜZEY SEÇİCİ */}
+          <div className="relative w-full shrink-0">
+            <button
+              onClick={() => setIsLayerMenuOpen(!isLayerMenuOpen)}
+              className={`w-full bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex items-center justify-between transition-all font-bold text-[10px] tracking-widest uppercase text-white/70 shadow-xl`}
+            >
+              <span className="flex items-center gap-2">
+                <Flame className={`w-3 h-3 ${activeLayer !== "none" ? 'text-red-500' : 'text-white/40'}`} />
+                {activeLayer === "none" ? "Harita: KAPALI" : activeLayer === "aurora" ? "Harita: Aurora Ovali" : activeLayer === "sep" ? "Harita: SEP Radyasyonu" : "Harita: GIC Elektrik Akımı"}
+              </span>
+              <span className="text-[8px]">{isLayerMenuOpen ? '▲' : '▼'}</span>
+            </button>
+            {isLayerMenuOpen && (
+              <div className="absolute bottom-full left-0 w-full mb-2 bg-black/98 backdrop-blur-3xl border border-white/20 rounded-xl overflow-hidden shadow-2xl z-50 flex flex-col">
+                <button onClick={() => { setActiveLayer("none"); setIsLayerMenuOpen(false); }} className="px-4 py-3 text-left text-[9px] uppercase font-bold tracking-widest text-white/50 hover:bg-white/10">Katmanı Kapat</button>
+                <div className="h-[1px] w-full bg-white/10" />
+                <button onClick={() => { setActiveLayer("aurora"); setIsLayerMenuOpen(false); }} className="px-4 py-3 text-left text-[9px] uppercase font-bold tracking-widest text-[#00ffcc]/70 hover:bg-[#00ffcc]/10">1. Aurora Borealis</button>
+                <button onClick={() => { setActiveLayer("sep"); setIsLayerMenuOpen(false); }} className="px-4 py-3 text-left text-[9px] uppercase font-bold tracking-widest text-red-500/70 hover:bg-red-500/10">2. SEP Radyasyonu</button>
+                <button onClick={() => { setActiveLayer("gic"); setIsLayerMenuOpen(false); }} className="px-4 py-3 text-left text-[9px] uppercase font-bold tracking-widest text-orange-400/70 hover:bg-orange-400/10">3. GIC Elektrik Akımı</button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* --- ORTA ÜST MODÜL: Bölgesel Etki Analizi --- */}
+        <div className="absolute top-8 left-1/2 -translate-x-1/2 pointer-events-auto">
+          <div className={`bg-[#050510]/80 backdrop-blur-md border ${regionalRiskData ? regionalRiskData.borderColor : 'border-white/5'} px-6 py-4 rounded-[12px] shadow-2xl flex flex-col items-center gap-1 min-w-[320px] transition-all duration-500`}>
+            <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center gap-2">
+              <ShieldCheck className="w-3 h-3 text-white/40" /> Bölgesel Etki Analizi
+            </h2>
+            <div className="mt-1 text-center font-mono">
+              {activeLayer === "none" ? (
+                <span className="text-[11px] text-white/30 uppercase tracking-[0.1em]">ANALİZ İÇİN KATMAN ŞEÇİN</span>
+              ) : regionalRiskData?.level === "Normal" ? (
+                 <span className="text-[12px] text-green-400 font-bold uppercase tracking-[0.1em]">SİSTEMATİK TEHDİT YOK</span>
+              ) : (
+                 <span className={`text-[14px] font-bold uppercase tracking-[0.1em] ${regionalRiskData?.color}`}>TEHDİT SEVİYESİ: {regionalRiskData?.level}</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* --- SAĞ TARAFI: Veri Dashboard (HUD) --- */}
+        <div className="pointer-events-auto flex flex-col gap-4 w-[260px] lg:w-[280px] xl:w-[320px] max-h-full overflow-y-auto custom-scrollbar pl-2 pb-6">
+          
+          {/* CANLI PATLAMA (CME) RİSKİ */}
+          <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-3 shadow-xl">
+            <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center gap-2 mb-1">
+              <Activity className="w-3 h-3 text-white/40" /> Canlı Patlama (CME) Riski
+            </h2>
+            <div className="flex items-end justify-between">
+              <span className={`text-6xl font-light font-mono leading-none tracking-tight ${(cmePrediction?.probability ?? 0) >= 50 ? 'text-red-400' : 'text-white'}`}>%{(cmePrediction?.probability ?? 0).toString().padStart(2, '0')}</span>
+              <div className="flex flex-col text-right mb-1 border-l border-white/10 pl-3">
+                 <span className="text-[8px] text-white/40 font-bold tracking-[0.2em] uppercase mb-1">Trend</span>
+                 <span className="text-[10px] text-white font-mono tracking-widest uppercase">{cmePrediction?.trendStr || 'HIZLI'}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* GÜNEŞ LEKE DURUMU */}
+          <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-3 shadow-xl">
+            <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center gap-2 mb-1">
+              <Sun className="w-3 h-3 text-white/40" /> Güneş Leke Durumu
+            </h2>
+            <div className="flex items-center justify-between">
+              <div className="flex items-end gap-2">
+                <span className="text-5xl font-light font-mono text-white leading-none tracking-tight">{solarSummary?.totalSpots ?? 0}</span>
+                <span className="text-[14px] text-white/50 tracking-widest font-mono mb-1 uppercase">Leke</span>
+              </div>
+              <div className="flex flex-col border-l border-white/10 pl-3">
+                 <span className="text-[8px] text-white/40 font-bold tracking-widest uppercase mb-1 text-right">M. Sınıfı</span>
+                 <span className="text-[10px] text-orange-300 font-mono tracking-widest uppercase text-right leading-none">{solarSummary?.highestMagClass || '?'}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* SENTETİK RİSK İNDEKSİ (SSRI) */}
+          <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-3 shadow-xl">
+            <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center gap-2 mb-1">
+              <AlertTriangle className="w-3 h-3 text-white/40" /> Sentetik Risk İndeksi (SSRI)
+            </h2>
+            <div className="flex items-end justify-between">
+                <span className={`text-6xl font-light font-mono leading-none tracking-tight ${solarSummary?.riskColor || 'text-white'}`}>{solarSummary?.threatScore ?? 0}</span>
+                <span className={`text-[12px] tracking-widest font-mono font-bold uppercase mb-1 ${solarSummary?.riskColor || 'text-white/50'} border-b border-current pb-1`}>
+                  {solarSummary?.riskLevel?.split(' ')[0] || 'HESAPLANIYOR'}
+                </span>
+            </div>
+          </div>
+
+          {/* JEOMANYETİK AKTİVİTE */}
+          <div className="bg-[#050510]/80 backdrop-blur-md border border-white/5 rounded-[12px] p-4 flex flex-col gap-3 shadow-xl">
+            <h2 className="text-white/60 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center gap-2 mb-1">
+              <Cpu className="w-3 h-3 text-white/40" /> Jeomanyetik Aktivite (Kp)
+            </h2>
+            <div className="flex items-center justify-between">
+              <div className="flex items-end gap-2">
+                <span className={`text-5xl font-light font-mono leading-none tracking-tight ${systemSafety === 'Critical' ? 'text-red-500' : systemSafety === 'Warning' ? 'text-orange-400' : 'text-green-400'}`}>{currentKp?.toFixed(1) || '0.0'}</span>
+              </div>
+              <span className="text-[14px] text-green-400/70 font-bold tracking-widest font-mono mb-1 uppercase border border-green-500/20 bg-green-500/10 px-2 py-1 rounded">
+                SAFE
               </span>
             </div>
           </div>
 
-          {}
-          <div className="flex-shrink-0 bg-black/30 backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl relative overflow-hidden group hover:bg-black/40 transition-all duration-500">
-            <div className="absolute top-[-50px] right-[-50px] w-[150px] h-[150px] bg-orange-600/20 blur-3xl rounded-full z-0 pointer-events-none" />
+          {/* ÖNLEM VE AKSİYON PLANI (ÖN İZLEME) */}
+          {regionalRiskData && regionalRiskData.level !== "Normal" && activeLayer !== "none" && (
+            <div className="bg-[#050510]/80 backdrop-blur-md border border-red-500/30 rounded-[12px] p-4 flex flex-col gap-3 shadow-[0_0_15px_rgba(239,68,68,0.1)] pointer-events-auto">
+               <div className="flex items-center justify-between border-b border-red-500/20 pb-2">
+                 <h2 className="text-red-400 text-[10px] uppercase font-bold tracking-[0.15em] flex items-center gap-2">
+                    <ShieldCheck className="w-3 h-3 animate-pulse" /> ÖNLEM & AKSİYON
+                 </h2>
+                 <button onClick={() => setIsActionPlanOpen(true)} className="text-white/40 text-[8px] border border-white/10 px-2 py-1 rounded uppercase tracking-widest hover:bg-white/10 hover:text-white transition-colors cursor-pointer">
+                   AÇ
+                 </button>
+               </div>
+               
+               <div className="flex flex-col gap-3 relative z-10 max-h-[200px] overflow-y-auto custom-scrollbar pr-2 mt-1">
+                 {/* Önizleme - Etkiler */}
+                 {regionalRiskData.threats && regionalRiskData.threats.length > 0 && (
+                   <ul className="flex flex-col gap-2 opacity-80">
+                     {regionalRiskData.threats.map((t, i) => (
+                       <li key={`preview-t-${i}`} className="flex items-start gap-2 text-[10px] text-white/60 font-mono tracking-wide leading-relaxed">
+                         <span className="text-red-500/60 mt-0.5">•</span>
+                         <span dangerouslySetInnerHTML={{__html: t}} />
+                       </li>
+                     ))}
+                   </ul>
+                 )}
 
-            <h2 className="text-white/50 text-[10px] uppercase font-bold tracking-widest flex items-center gap-2 relative z-10 mb-6 border-b border-white/10 pb-3">
-              <Sun className="w-3 h-3 text-orange-400" /> Merkezi Yıldız Sensörleri — {srsDate}
-            </h2>
-
-            <div className="relative z-10 flex flex-col gap-6">
-
-              {}
-              <div className="bg-white/5 rounded-2xl p-4 border border-white/5">
-                <span className="text-white/40 text-[10px] uppercase font-bold block mb-1">
-                  Güneş Leke Durumu (NN Toplamı)
-                </span>
-                <div className="flex items-center gap-3">
-                  <div className="flex -space-x-2">
-                    <div className="w-8 h-8 rounded-full bg-orange-900/50 border border-orange-500/30 flex items-center justify-center shadow-[0_0_10px_rgba(249,115,22,0.5)]" />
-                    <div className="w-8 h-8 rounded-full bg-orange-800/30 border border-orange-500/10 flex items-center justify-center backdrop-blur-sm" />
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-xl font-light text-white tracking-widest">{solarSummary?.totalSpots ?? 0} <span className="text-sm text-white/50">Leke</span></span>
-                    <span className="text-[10px] text-white/40 uppercase font-mono tracking-widest">
-                      Alan: {solarSummary?.totalArea ?? 0} µH · {solarSummary?.regionCount ?? 0} Bölge
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {}
-              <div className="flex flex-col gap-1">
-                <span className="text-white/40 text-[10px] uppercase font-bold block">Sentetik Risk İndeksi (SSRI)</span>
-                <div className="flex items-end gap-2">
-                  <p className={`text-4xl font-light tracking-tight ${solarSummary?.riskColor || 'text-white'}`}>{solarSummary?.threatScore ?? 0}</p>
-                  <span className="text-[10px] font-mono text-white/50 uppercase tracking-widest mb-2">{solarSummary?.riskLevel || 'Hesap.'}</span>
-                </div>
-                <span className="text-[10px] font-mono text-orange-300/60 mt-1 uppercase tracking-widest leading-relaxed">
-                  Max Manyetik Sınıf: <strong className="text-orange-400">{solarSummary?.highestMagClass || '?'}</strong>
-                </span>
-              </div>
-
-              <div className="h-[1px] w-full bg-gradient-to-r from-white/20 to-transparent" />
-
-              {}
-              <div className="flex flex-col gap-1">
-                <span className="text-white/40 text-[10px] uppercase font-bold block">Jeomanyetik Aktivite (Kp)</span>
-                <div className="flex items-end gap-2">
-                  <p className={`text-4xl font-light tracking-tight ${systemSafety === 'Critical' ? 'text-red-500' : systemSafety === 'Warning' ? 'text-orange-400' : 'text-[#0a84ff]'}`}>
-                    {currentKp?.toFixed(1) || '0.0'}
-                  </p>
-                  <span className="text-[10px] font-mono text-white/50 uppercase tracking-widest mb-2">
-                    {currentKp === 0 ? 'Veri Yok' : systemSafety}
-                  </span>
-                </div>
-                <span className="text-[10px] font-mono text-[#0a84ff]/60 mt-1 uppercase tracking-widest leading-relaxed">
-                  API Durumu: {currentKp === 0 ? 'Geçmiş Kp Arşiv Dışında' : 'Senkronize'}
-                </span>
-              </div>
-
+                 {/* Önizleme - Aksiyonlar */}
+                 {regionalRiskData.actions && regionalRiskData.actions.length > 0 && (
+                   <div className="border-t border-white/5 pt-2 opacity-80">
+                     <span className="text-[8px] font-bold text-[#0a84ff] uppercase tracking-widest mb-1.5 block">Önerilen Acil Eylem</span>
+                     <ul className="flex flex-col gap-2">
+                       {regionalRiskData.actions.map((a, i) => (
+                         <li key={`preview-a-${i}`} className="flex items-start gap-2 text-[10px] text-white/80 font-mono tracking-wide leading-relaxed">
+                           <span className="text-[#0a84ff]/80 mt-0.5">■</span>
+                           <span dangerouslySetInnerHTML={{__html: a}} />
+                         </li>
+                       ))}
+                     </ul>
+                   </div>
+                 )}
+               </div>
             </div>
-          </div>
+          )}
 
         </div>
-
       </div>
 
+      {/* --- GENİŞLETİLMİŞ AKSİYON PLANI MODALI --- */}
+      {isActionPlanOpen && regionalRiskData && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 animate-in fade-in duration-300 pointer-events-auto">
+          <div className="bg-[#050510]/95 border border-red-500/30 rounded-[16px] p-6 lg:p-8 max-w-3xl w-full shadow-[0_0_50px_rgba(239,68,68,0.15)] flex flex-col gap-6 relative">
+            <button onClick={() => setIsActionPlanOpen(false)} className="absolute top-4 right-4 text-white/40 hover:text-white transition-colors p-2">
+               <span className="text-xs uppercase tracking-widest font-bold">Kapat [X]</span>
+            </button>
+
+            <div className="border-b border-red-500/20 pb-4">
+              <h2 className="text-red-500 text-lg lg:text-xl uppercase font-light tracking-[0.2em] flex items-center gap-3">
+                <ShieldCheck className="w-5 h-5 lg:w-6 lg:h-6 animate-pulse" /> Acil Durum & Altyapı Koruma Planı
+              </h2>
+              <p className="text-red-400/60 text-[10px] lg:text-xs tracking-[0.2em] uppercase mt-2 font-bold">{regionalRiskData.level}</p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-8 overflow-y-auto max-h-[60vh] custom-scrollbar pr-2">
+              {/* Etkiler */}
+              <div className="flex flex-col gap-4">
+                <h3 className="text-white/50 text-[10px] lg:text-xs uppercase tracking-[0.2em] font-bold border-l-2 border-red-500/50 pl-3">Olası Altyapı Etkileri</h3>
+                <ul className="flex flex-col gap-3">
+                  {regionalRiskData.threats.map((t, i) => (
+                    <li key={`t-${i}`} className="text-[10px] lg:text-xs text-white/70 font-mono leading-relaxed bg-white/5 p-3 lg:p-4 rounded-xl border border-white/5 flex items-start gap-3">
+                      <span className="text-red-500/60 mt-0.5">•</span>
+                      <span dangerouslySetInnerHTML={{__html: t}} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              
+              {/* Aksiyonlar */}
+              <div className="flex flex-col gap-4">
+                <h3 className="text-[#0a84ff]/70 text-[10px] lg:text-xs uppercase tracking-[0.2em] font-bold border-l-2 border-[#0a84ff]/50 pl-3">Önerilen Sistem Protokolü</h3>
+                <ul className="flex flex-col gap-3">
+                  {regionalRiskData.actions.map((a, i) => (
+                    <li key={`a-${i}`} className="text-[10px] lg:text-xs text-[#0a84ff]/90 font-mono leading-relaxed bg-[#0a84ff]/5 p-3 lg:p-4 rounded-xl border border-[#0a84ff]/10 relative overflow-hidden group">
+                      <div className="absolute left-0 top-0 bottom-0 w-1 bg-[#0a84ff]/20 group-hover:bg-[#0a84ff]/50 transition-colors" />
+                      <div className="pl-3" dangerouslySetInnerHTML={{__html: a}} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            
+            <div className="mt-2 pt-4 border-t border-white/5 flex justify-end gap-3">
+               <button onClick={() => setIsActionPlanOpen(false)} className="px-6 py-2.5 bg-red-500/10 text-red-500 text-[10px] uppercase tracking-widest font-bold rounded-[8px] border border-red-500/30 hover:bg-red-500 hover:text-white transition-all">Geri Dön</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
