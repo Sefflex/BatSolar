@@ -14,8 +14,11 @@ const ThreeGlobeComponent = dynamic(() => import("../components/ThreeGlobeCompon
 export default function AppInterface() {
   const [mapCenter, setMapCenter] = useState<[number, number]>([39.9207, 32.8540]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
   const [geoLoading, setGeoLoading] = useState(false);
-  const [showHeatmap, setShowHeatmap] = useState(false);
+  const [activeLayer, setActiveLayer] = useState<"none" | "aurora" | "sep" | "gic">("none");
+  const [isLayerMenuOpen, setIsLayerMenuOpen] = useState(false);
   const [locationName, setLocationName] = useState<string>("Ankara, Türkiye");
   const [centerVersion, setCenterVersion] = useState(0);
   
@@ -259,7 +262,36 @@ export default function AppInterface() {
   }, [simBx, simBy, simBz, simHelicity, cmePrediction]);
 
 
-  // Handle Search
+  // ===== 4) AUTOCOMPLETE ENGINE =====
+  useEffect(() => {
+    if (searchQuery.trim().length <= 2) {
+      setSuggestions([]);
+      return;
+    }
+    const delayDebounceFn = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const res = await axios.get(`https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=tr&countrycodes=&q=${encodeURIComponent(searchQuery)}`);
+        setSuggestions(res.data);
+      } catch (err) {
+        console.error("Autocomplete failed", err);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 500);
+
+    return () => clearTimeout(delayDebounceFn);
+  }, [searchQuery]);
+
+  const selectLocation = (result: any) => {
+    setMapCenter([parseFloat(result.lat), parseFloat(result.lon)]);
+    setLocationName(result.display_name.split(',')[0]);
+    setSearchQuery(result.display_name.split(',')[0]);
+    setSuggestions([]);
+    setCenterVersion(v => v + 1);
+  };
+
+  // Handle Search (Enter/Submit)
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
@@ -300,7 +332,8 @@ export default function AppInterface() {
       <div className="absolute inset-0 z-0">
         <ThreeGlobeComponent 
           center={mapCenter} 
-          showHeatmap={showHeatmap} 
+          activeLayer={activeLayer}
+          simulatedKp={simulatedKp} 
           locationName={locationName}
           centerVersion={centerVersion}
           onGlobeClick={(lat, lng) => {
@@ -323,19 +356,37 @@ export default function AppInterface() {
                <Navigation className="w-3 h-3" /> Yörünge Hedefleme Kiti
             </h2>
             
-            <form onSubmit={handleSearch} className="relative flex items-center">
-              <Search className="absolute left-4 w-4 h-4 text-white/50" />
-              <input 
-                 type="text" 
-                 placeholder="Gezegen yüzeyinde arama yap..."
-                 value={searchQuery}
-                 onChange={(e) => setSearchQuery(e.target.value)}
-                 className="w-full bg-white/5 border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all font-light placeholder:text-white/30 text-white"
-              />
-              <button type="submit" disabled={geoLoading} className="absolute right-2 px-3 py-1 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-medium backdrop-blur-md transition-all">
-                {geoLoading ? "..." : "Bul"}
-              </button>
-            </form>
+            <div className="relative z-50">
+              <form onSubmit={handleSearch} className="relative flex items-center">
+                <Search className="absolute left-4 w-4 h-4 text-white/50" />
+                <input 
+                   type="text" 
+                   placeholder="Gezegen yüzeyinde arama yap..."
+                   value={searchQuery}
+                   onChange={(e) => setSearchQuery(e.target.value)}
+                   className="w-full bg-white/5 border border-white/10 rounded-2xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all font-light placeholder:text-white/30 text-white"
+                />
+                <button type="submit" disabled={geoLoading || isSearching} className="absolute right-2 px-3 py-1 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-medium backdrop-blur-md transition-all flex items-center justify-center">
+                  {(geoLoading || isSearching) ? <div className="w-3 h-3 border-2 border-white/50 border-t-white rounded-full animate-spin" /> : "Bul"}
+                </button>
+              </form>
+
+              {/* Autocomplete Dropdown */}
+              {suggestions.length > 0 && (
+                <div className="absolute top-full left-0 mt-2 w-full bg-black/90 backdrop-blur-3xl shadow-[0_10px_40px_rgba(0,0,0,0.8)] border border-white/10 rounded-2xl overflow-hidden flex flex-col max-h-[250px] overflow-y-auto custom-scrollbar">
+                  {suggestions.map((s, idx) => (
+                     <div 
+                       key={idx}
+                       onClick={() => selectLocation(s)}
+                       className="px-4 py-3 cursor-pointer transition-all border-b border-white/5 last:border-0 hover:bg-[#0a84ff]/20 flex flex-col group"
+                     >
+                        <span className="text-[11px] font-bold text-white group-hover:text-[#0a84ff] transition-colors">{s.display_name.split(',')[0]}</span>
+                        <span className="text-[9px] text-white/40 uppercase mt-0.5 max-w-full truncate">{s.display_name}</span>
+                     </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             <div className="flex gap-3">
                <div className="flex-1 bg-white/5 border border-white/10 rounded-2xl p-3 flex flex-col">
@@ -432,23 +483,50 @@ export default function AppInterface() {
             </div>
           </div>
 
-          {/* Settings / Heatmap Toggle (Added based on user request) */}
-          <button 
-            onClick={() => setShowHeatmap(!showHeatmap)}
-            className={`w-full backdrop-blur-2xl border p-4 rounded-2xl flex items-center justify-between transition-all duration-300 font-medium ${
-              showHeatmap 
-                ? 'bg-[#0a84ff]/20 border-[#0a84ff]/50 shadow-[0_0_20px_rgba(10,132,255,0.3)] text-white' 
-                : 'bg-black/30 border-white/10 text-white/70 hover:bg-black/50 hover:text-white'
-            }`}
-          >
-            <span className="flex items-center gap-3">
-              <Flame className={`w-5 h-5 ${showHeatmap ? 'text-red-500 animate-pulse' : 'text-white/40'}`} />
-              Küresel Etki Haritasını {showHeatmap ? 'Kapat' : 'Aç'}
-            </span>
-            <div className={`w-10 h-6 rounded-full p-1 transition-all ${showHeatmap ? 'bg-[#0a84ff]' : 'bg-white/10'}`}>
-               <div className={`w-4 h-4 bg-white rounded-full transition-transform ${showHeatmap ? 'translate-x-4' : 'translate-x-0'}`} />
-            </div>
-          </button>
+          {/* Heatmap Layer Selector */}
+          <div className="relative w-full">
+            <button 
+              onClick={() => setIsLayerMenuOpen(!isLayerMenuOpen)}
+              className={`w-full backdrop-blur-2xl border p-4 rounded-2xl flex items-center justify-between transition-all duration-300 font-medium ${
+                activeLayer !== "none" 
+                  ? 'bg-[#0a84ff]/20 border-[#0a84ff]/50 shadow-[0_0_20px_rgba(10,132,255,0.3)] text-white' 
+                  : 'bg-black/30 border-white/10 text-white/70 hover:bg-black/50 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                <Flame className={`w-5 h-5 ${activeLayer !== "none" ? 'text-red-500 animate-pulse' : 'text-white/40'}`} />
+                {activeLayer === "none" ? "Küresel Etki Haritaları" : 
+                 activeLayer === "aurora" ? "Harita: Aurora Ovali" : 
+                 activeLayer === "sep" ? "Harita: SEP Radyasyonu" : 
+                 "Harita: GIC Elektrik Ağı"}
+              </span>
+              <div className="text-white/50 text-xs">
+                {isLayerMenuOpen ? '▲' : '▼'}
+              </div>
+            </button>
+
+            {/* Dropdown Options */}
+            {isLayerMenuOpen && (
+              <div className="absolute bottom-full left-0 w-full mb-2 bg-black/95 backdrop-blur-3xl border border-white/10 rounded-2xl overflow-hidden shadow-[0_-10px_40px_rgba(0,0,0,0.5)] z-50 flex flex-col">
+                <button onClick={() => { setActiveLayer("none"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all ${activeLayer === "none" ? "bg-white/10 text-white" : "text-white/50 hover:bg-white/5 hover:text-white"}`}>
+                   Katmanı Kapat
+                </button>
+                <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-white/10 to-transparent" />
+                <button onClick={() => { setActiveLayer("aurora"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all flex flex-col gap-1 group ${activeLayer === "aurora" ? "bg-[#00ffcc]/10 text-[#00ffcc]" : "text-white/60 hover:bg-[#00ffcc]/5 hover:text-[#00ffcc]/80"}`}>
+                   1. Aurora Borealis 
+                   <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Kutup Halkası Şiddet Haritası</span>
+                </button>
+                <button onClick={() => { setActiveLayer("sep"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all flex flex-col gap-1 group ${activeLayer === "sep" ? "bg-red-500/10 text-red-500" : "text-white/60 hover:bg-red-500/5 hover:text-red-500/80"}`}>
+                   2. SEP Radyasyonu 
+                   <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Uzay İstasyonu & Atmosferik İyonize Alan</span>
+                </button>
+                <button onClick={() => { setActiveLayer("gic"); setIsLayerMenuOpen(false); }} className={`px-5 py-4 text-left text-[11px] uppercase font-bold tracking-widest transition-all flex flex-col gap-1 group ${activeLayer === "gic" ? "bg-orange-500/10 text-orange-500" : "text-white/60 hover:bg-orange-500/5 hover:text-orange-500/80"}`}>
+                   3. GIC Elektrik Akımı 
+                   <span className="text-[8px] opacity-60 text-white group-hover:opacity-100 transition-opacity">Kıtalar Arası Enerji Şebekesi Risk Alanı</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* RIGHT COLUMN: Takvim + Güneş Verileri */}
